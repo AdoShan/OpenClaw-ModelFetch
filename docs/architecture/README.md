@@ -116,4 +116,4 @@ src/ui-messages.ts
 
 ## Verification Baseline
 
-At commit `568df5a`, the pre-change worktree passed 131 tests and both TypeScript project checks. The installed 2026.10.10 CLI reported an API requirement of 2026.12.9 during plugin discovery. `npm run build` compiles the server only. A successful `npm pack --dry-run` lists included files but cannot establish that the hashed UI entry and stylesheet in the manifest exist. Verify those assets after a successful plugin build.
+At commit `568df5a`, the pre-change worktree passed 131 tests and both TypeScript project checks. The installed 2026.10.10 CLI reports an installed-plugin API requirement of 2026.12.9 during discovery; this does not prevent the plugin authoring validator from passing. `npm run build` compiles the server only. `plugin:validate` owns the server and hashed Control UI builds plus metadata validation, and the CI/publish pack report check requires every manifest-declared UI asset to be present in the npm package.

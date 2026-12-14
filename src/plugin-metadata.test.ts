@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,11 @@ const packageMetadata = JSON.parse(
 ) as { version: string };
 const pluginManifest = JSON.parse(
   readFileSync(fileURLToPath(new URL("../openclaw.plugin.json", import.meta.url)), "utf8"),
-) as { version: string; configSchema: unknown };
+) as {
+  version: string;
+  configSchema: unknown;
+  controlUi: { entry: string; styles: string[] };
+};
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -46,5 +51,49 @@ describe("plugin release metadata", () => {
     expect(canonicalize(pluginManifest.configSchema)).toEqual(
       canonicalize(modelFetchConfigSchema),
     );
+  });
+
+  it("uses one build-and-validation command at package and CI boundaries", () => {
+    const packageJson = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
+    ) as { scripts: Record<string, string> };
+    const ciWorkflow = readFileSync(
+      fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)),
+      "utf8",
+    );
+    const publishWorkflow = readFileSync(
+      fileURLToPath(new URL("../.github/workflows/publish.yml", import.meta.url)),
+      "utf8",
+    );
+
+    expect(packageJson.scripts["plugin:validate"]).toContain("npm run plugin:build");
+    expect(packageJson.scripts.prepublishOnly).toBe("npm run plugin:validate");
+    for (const workflow of [ciWorkflow, publishWorkflow]) {
+      expect(workflow.match(/run: npm run plugin:validate/g)).toHaveLength(1);
+      expect(workflow).not.toContain("run: npm run plugin:build");
+      expect(workflow).toContain(
+        "npm pack --dry-run --json | node scripts/assert-package-assets.mjs",
+      );
+    }
+  });
+
+  it("rejects npm package reports that omit a manifest-declared UI asset", () => {
+    const scriptPath = fileURLToPath(
+      new URL("../scripts/assert-package-assets.mjs", import.meta.url),
+    );
+    const declaredAssets = [pluginManifest.controlUi.entry, ...pluginManifest.controlUi.styles];
+    const runCheck = (files: string[]) => spawnSync(
+      process.execPath,
+      [scriptPath],
+      {
+        encoding: "utf8",
+        input: JSON.stringify([{ files: files.map((path) => ({ path })) }]),
+      },
+    );
+
+    expect(runCheck(declaredAssets).status).toBe(0);
+    const missing = runCheck(declaredAssets.slice(1));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain(declaredAssets[0]);
   });
 });

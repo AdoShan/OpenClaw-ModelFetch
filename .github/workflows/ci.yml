@@ -55,14 +55,11 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build plugin
-        run: npm run plugin:build
-
       - name: Validate plugin
         run: npm run plugin:validate
 
       - name: Package dry run
-        run: npm pack --dry-run
+        run: npm pack --dry-run --json | node scripts/assert-package-assets.mjs
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
