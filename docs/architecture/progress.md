@@ -25,6 +25,7 @@ Reduce architectural entropy through isolated, behavior-preserving batches. Keep
 | 7 | Consolidate runtime/factory Provider strategy source selection and migrate tool/operation consumers | 148/148 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. Plugin bundle validation remains host/API-blocked. | `6054d7d6` |
 | 8 | Enforce an acyclic production module graph and keep Control UI independent of server writers | 149/149 tests, server/UI/test TypeScript checks, and `git diff --check` passed. | `3142a8dc` |
 | 9 | Generate a deterministic production import graph from AST and test the documented graph for completeness | 150/150 tests, server/UI/test TypeScript checks, and `git diff --check` passed. | `b7a83a52` |
+| 10 | Enforce exact plugin discovery/runtime config-schema parity and validate representative accepted/rejected samples | 151/151 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. | Pending |
 
 Server builds and pack previews in batches 1 to 3 did not establish that the manifest's Control UI assets were present. Plugin discovery blocked that check. ACE MCP retrieval of the isolated worktree was denied by tool review; no ACE result was obtained for this batch.
 
