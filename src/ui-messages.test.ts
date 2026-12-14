@@ -4,13 +4,32 @@ import {
   messagesFor,
   translateBackendError,
 } from "./ui-messages.js";
-import { MODEL_FETCH_ERROR_CODES } from "./operation-errors.js";
+import {
+  MODEL_FETCH_ERROR_CODES,
+  MODEL_FETCH_OPERATION_ERROR_MESSAGES,
+} from "./operation-errors.js";
 
 describe("settings UI messages", () => {
   it("provides the same message keys in both supported languages", () => {
     expect(Object.keys(messagesFor("en")).sort()).toEqual(
       Object.keys(messagesFor("zh")).sort(),
     );
+  });
+
+  it("defines one localized presentation for every stable confirmation code", () => {
+    const codes = [
+      MODEL_FETCH_ERROR_CODES.staleConfirmation,
+      MODEL_FETCH_ERROR_CODES.removalsMismatch,
+      MODEL_FETCH_ERROR_CODES.providerChanged,
+      MODEL_FETCH_ERROR_CODES.strategyChanged,
+      MODEL_FETCH_ERROR_CODES.referencesChanged,
+    ];
+    for (const code of codes) {
+      const error = Object.assign(new Error("fallback"), { code });
+      expect(translateBackendError(error, "zh"))
+        .toBe(MODEL_FETCH_OPERATION_ERROR_MESSAGES[code]);
+      expect(translateBackendError(error, "en")).not.toBe("fallback");
+    }
   });
 
   it.each([
@@ -26,7 +45,8 @@ describe("settings UI messages", () => {
       "Model references changed after confirmation; the write was canceled. Preview again."],
   ])("localizes error code %s independent of the backend message", (code, translated) => {
     const error = Object.assign(new Error("服务端文案可以独立调整"), { code });
-    expect(translateBackendError(error, "zh")).toBe(error.message);
+    expect(translateBackendError(error, "zh"))
+      .toBe(MODEL_FETCH_OPERATION_ERROR_MESSAGES[code as keyof typeof MODEL_FETCH_OPERATION_ERROR_MESSAGES]);
     expect(translateBackendError(error, "en")).toBe(translated);
   });
 

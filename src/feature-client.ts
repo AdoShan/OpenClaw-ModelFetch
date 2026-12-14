@@ -29,8 +29,8 @@ export function createModelFetchFeatureClient(host: ControlUiHost) {
       }
       return result;
     },
-    onEvent: host.onEvent,
-    subscribe: host.subscribe,
+    onEvent: (event, listener) => host.onEvent(event, listener),
+    subscribe: (listener) => host.subscribe(listener),
   };
 
   return createFeatureClient(modelFetchContract, transport);

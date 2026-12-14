@@ -24,6 +24,9 @@ export const MODEL_FETCH_OPERATION_ERROR_MESSAGES = {
     "模型引用在确认后发生变化，已取消写入。请重新预览。",
 } as const satisfies Partial<Record<ModelFetchErrorCode, string>>;
 
+export type LocalizedModelFetchErrorCode =
+  keyof typeof MODEL_FETCH_OPERATION_ERROR_MESSAGES;
+
 export class ModelFetchOperationError extends Error {
   constructor(
     readonly code: string,

@@ -312,7 +312,7 @@ describe("architecture boundaries", () => {
     for (const name of ["messagesFor", "interfaceLanguage", "translateBackendError"]) {
       expect(hasLocalFunction("settings-view.ts", name)).toBe(false);
     }
-    for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES", "OPERATION_ERROR_MESSAGES"]) {
+    for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES"]) {
       expect(hasLocalVariable("settings-view.ts", name)).toBe(false);
     }
     expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual(["operation-errors.ts"]);

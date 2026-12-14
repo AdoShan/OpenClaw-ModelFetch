@@ -1,6 +1,7 @@
 import {
   MODEL_FETCH_ERROR_CODES,
   MODEL_FETCH_OPERATION_ERROR_MESSAGES,
+  type LocalizedModelFetchErrorCode,
 } from "./operation-errors.js";
 
 export type InterfaceLanguage = "zh" | "en";
@@ -328,33 +329,36 @@ export function interfaceLanguage(locale: string | undefined): InterfaceLanguage
   return locale?.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-const OPERATION_ERROR_MESSAGES: ReadonlyMap<string, Readonly<Record<InterfaceLanguage, string>>> = new Map([
-  [MODEL_FETCH_ERROR_CODES.staleConfirmation, {
+const OPERATION_ERROR_MESSAGES: Readonly<Record<LocalizedModelFetchErrorCode,
+  Readonly<Record<InterfaceLanguage, string>>>> = {
+  [MODEL_FETCH_ERROR_CODES.staleConfirmation]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.staleConfirmation],
     en: "The model list or filter strategy changed. Preview again before applying.",
-  }],
-  [MODEL_FETCH_ERROR_CODES.removalsMismatch, {
+  },
+  [MODEL_FETCH_ERROR_CODES.removalsMismatch]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.removalsMismatch],
     en: "The deletion list no longer matches the confirmed list; the write was canceled. Preview again.",
-  }],
-  [MODEL_FETCH_ERROR_CODES.providerChanged, {
+  },
+  [MODEL_FETCH_ERROR_CODES.providerChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],
     en: "Provider configuration changed after confirmation; the write was canceled. Preview again.",
-  }],
-  [MODEL_FETCH_ERROR_CODES.strategyChanged, {
+  },
+  [MODEL_FETCH_ERROR_CODES.strategyChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.strategyChanged],
     en: "Provider filter strategy changed after confirmation; the write was canceled. Preview again.",
-  }],
-  [MODEL_FETCH_ERROR_CODES.referencesChanged, {
+  },
+  [MODEL_FETCH_ERROR_CODES.referencesChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.referencesChanged],
     en: "Model references changed after confirmation; the write was canceled. Preview again.",
-  }],
-]);
+  },
+};
 
 export function translateBackendError(error: unknown, language: InterfaceLanguage): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (language === "zh") return message;
   const code = typeof error === "object" && error !== null && "code" in error &&
     typeof error.code === "string" ? error.code : undefined;
-  return (code ? OPERATION_ERROR_MESSAGES.get(code)?.[language] : undefined) ?? message;
+  if (code && code in OPERATION_ERROR_MESSAGES) {
+    return OPERATION_ERROR_MESSAGES[code as LocalizedModelFetchErrorCode][language];
+  }
+  return message;
 }
