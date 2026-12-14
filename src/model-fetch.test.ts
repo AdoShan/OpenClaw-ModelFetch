@@ -889,6 +889,7 @@ describe("provider endpoints", () => {
 
 describe("guarded provider fetch", () => {
   it("parses OpenAI-compatible rows and passes the SSRF policy", async () => {
+    const release = vi.fn(async () => undefined);
     const guardedFetch = vi.fn(async () => ({
       response: new Response(
         JSON.stringify({
@@ -911,7 +912,7 @@ describe("guarded provider fetch", () => {
         }),
       ),
       finalUrl: "https://api.example/v1/models",
-      release: vi.fn(async () => undefined),
+      release,
     }));
     const models = await fetchProviderModels({
       providerId: "openai",
@@ -948,8 +949,10 @@ describe("guarded provider fetch", () => {
           headers: { Accept: "application/json", Authorization: "Bearer secret-key" },
         },
         policy: ssrfPolicyFromAllowPrivateNetwork(false),
+        timeoutMs: 30_000,
       }),
     );
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it("allows private endpoints only when the provider opts in", async () => {
@@ -1020,6 +1023,7 @@ describe("guarded provider fetch", () => {
   });
 
   it("rejects a pagination cursor that repeats", async () => {
+    const release = vi.fn(async () => undefined);
     const guardedFetch = vi.fn(async () => ({
       response: new Response(
         JSON.stringify({
@@ -1029,7 +1033,7 @@ describe("guarded provider fetch", () => {
         }),
       ),
       finalUrl: "https://api.example/v1/models",
-      release: vi.fn(async () => undefined),
+      release,
     }));
 
     await expect(
@@ -1043,6 +1047,79 @@ describe("guarded provider fetch", () => {
       }),
     ).rejects.toThrow(/repeated cursor/);
     expect(guardedFetch).toHaveBeenCalledTimes(2);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops pagination at the 100-page safety limit and releases every response", async () => {
+    let page = 0;
+    const release = vi.fn(async () => undefined);
+    const guardedFetch = vi.fn(async ({ url }: { url: string }) => {
+      page += 1;
+      return {
+        response: new Response(JSON.stringify({
+          data: [],
+          has_more: true,
+          last_id: `cursor-${page}`,
+        })),
+        finalUrl: url,
+        release,
+      };
+    });
+
+    await expect(
+      fetchProviderModels({
+        providerId: "proxy",
+        provider: {
+          baseUrl: "https://api.example/v1",
+          api: "openai-completions",
+        },
+        guardedFetch,
+      }),
+    ).rejects.toThrow(/exceeded the 100-page safety limit/);
+    expect(guardedFetch).toHaveBeenCalledTimes(100);
+    expect(release).toHaveBeenCalledTimes(100);
+  });
+
+  it("rejects model responses larger than 2 MiB and releases the response", async () => {
+    const release = vi.fn(async () => undefined);
+    const guardedFetch = vi.fn(async () => ({
+      response: new Response("x".repeat(2 * 1024 * 1024 + 1)),
+      finalUrl: "https://api.example/v1/models",
+      release,
+    }));
+
+    await expect(
+      fetchProviderModels({
+        providerId: "proxy",
+        provider: {
+          baseUrl: "https://api.example/v1",
+          api: "openai-completions",
+        },
+        guardedFetch,
+      }),
+    ).rejects.toThrow(/Content too large/);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("releases an unsuccessful HTTP response after reading its bounded diagnostic", async () => {
+    const release = vi.fn(async () => undefined);
+    const guardedFetch = vi.fn(async () => ({
+      response: new Response("upstream unavailable", { status: 503 }),
+      finalUrl: "https://api.example/v1/models",
+      release,
+    }));
+
+    await expect(
+      fetchProviderModels({
+        providerId: "proxy",
+        provider: {
+          baseUrl: "https://api.example/v1",
+          api: "openai-completions",
+        },
+        guardedFetch,
+      }),
+    ).rejects.toThrow(/HTTP 503: upstream unavailable/);
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it("rejects a successful response without a supported model array", async () => {

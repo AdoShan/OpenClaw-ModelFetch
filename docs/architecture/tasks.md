@@ -4,7 +4,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 
 ## High Priority
 
-- [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code.
+- [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code. ACE and direct call/reference inspection confirm it combines provider config/strategy, Agent synchronization, reference discovery/migration, endpoint construction, guarded transport, response parsing and mapping.
 - [x] Extract the shared authored-entry/legacy-list projection to `agent-config.ts` and migrate sync, operation, and session-cleanup callers.
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
@@ -19,7 +19,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [x] Contract-test `openclaw.plugin.json.configSchema` against the runtime TypeBox schema; OpenClaw requires the root manifest before plugin code loads and its builder does not generate this field.
 - [ ] Re-check `agents.entries` versus legacy `agents.list` compatibility against the installed and minimum supported OpenClaw versions before keeping or retiring either path.
 - [ ] Assess localization message ownership and reduce large settings-view state/render/action coupling without introducing forwarding layers.
-- [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics.
+- [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics. Transport limits and response release are now enforced by contract tests; payload-specific parsing review remains open.
 - [ ] Inventory plugin manifest/package/build version repetition and generate only when a single authoritative source can be verified.
 
 ## Tooling and Operations
@@ -28,3 +28,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [ ] Diagnose why `openclaw plugins validate` loaded a host requiring API 2026.12.9 despite `node_modules/openclaw` reporting 2026.10.10; align the validation host and lockfile without masking a real compatibility failure.
 - [ ] Run `npm pack --dry-run`, package file-boundary review, CI workflow review, and npm/release contract review for the next release-sized change.
 - [ ] Record module graph, cycle checks, test ownership and all future architecture invariants in CI as those boundaries are established.
+
+## Decision Queue
+
+- [ ] Error localization redesign: the installed OpenClaw feature client currently converts `{ ok: false, error, code }` into `Error(error)` and discards `code`; stable UI error localization therefore needs a deliberate host/client contract or a plugin-owned client boundary. Keep message-based fallback until that transport contract is resolved.
