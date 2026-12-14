@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { parse } from "@babel/parser";
 import { describe, expect, it } from "vitest";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { analyzeModelFilter } from "./settings-view.js";
@@ -51,46 +48,5 @@ describe("canonical model filter policy", () => {
     expect(() => selectFetchedModels([model("visible")], { excludeRegex: "(" })).toThrow(
       /Invalid excludeRegex regex/,
     );
-  });
-
-  it("keeps only one canonical RegExp implementation in the domain module", () => {
-    for (const file of ["model-fetch.ts", "settings-view.ts"]) {
-      const source = readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf8");
-      const ast = parse(source, { sourceType: "module", plugins: ["typescript"] });
-      let importsCanonicalPolicy = false;
-      let constructsRegExp = false;
-      const visit = (node: unknown): void => {
-        if (Array.isArray(node)) {
-          node.forEach(visit);
-          return;
-        }
-        if (node === null || typeof node !== "object") return;
-
-        const value = node as Record<string, unknown>;
-        if (value.type === "ImportDeclaration" && value.source && typeof value.source === "object") {
-          const sourceNode = value.source as Record<string, unknown>;
-          const specifiers = Array.isArray(value.specifiers) ? value.specifiers : [];
-          importsCanonicalPolicy ||=
-            sourceNode.value === "./filter-policy.js" &&
-            specifiers.some((specifier) => {
-              if (specifier === null || typeof specifier !== "object") return false;
-              const imported = (specifier as Record<string, unknown>).imported;
-              return imported !== null && typeof imported === "object" &&
-                (imported as Record<string, unknown>).name === "evaluateModelFilter";
-            });
-        }
-        if (value.type === "NewExpression") {
-          const callee = value.callee;
-          constructsRegExp ||= callee !== null && typeof callee === "object" &&
-            (callee as Record<string, unknown>).type === "Identifier" &&
-            (callee as Record<string, unknown>).name === "RegExp";
-        }
-        Object.values(value).forEach(visit);
-      };
-      visit(ast.program);
-
-      expect(importsCanonicalPolicy, `${file} must use the canonical policy`).toBe(true);
-      expect(constructsRegExp, `${file} must not construct regex policies`).toBe(false);
-    }
   });
 });

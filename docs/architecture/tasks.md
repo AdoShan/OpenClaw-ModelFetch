@@ -7,7 +7,8 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code.
 - [ ] Make preview/apply DTO fields required end to end; remove UI compatibility fallbacks only after confirming the feature-contract transport contract and supported host versions.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
-- [ ] Audit Agent target normalization and filter/config precedence in `model-fetch.ts`, `operations.ts`, and `settings-view.ts`; consolidate only equivalent rules.
+- [x] Consolidate Agent target normalization after confirming identical filtering, trim, deduplication and order semantics across config, operations and UI.
+- [ ] Audit filter/config precedence in `model-fetch.ts` and operation setup against the runtime's authored-versus-effective config contract.
 - [ ] Establish canonical package/plugin metadata authority and CI checks for `package.json` versus `openclaw.plugin.json` drift.
 
 ## Medium Priority

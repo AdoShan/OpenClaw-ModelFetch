@@ -7,19 +7,20 @@ This map describes the repository at the architecture-governance baseline. Updat
 ```text
 src/index.ts
   -> src/agent-tool.ts
-       -> src/filter-policy.ts
-       -> src/model-fetch.ts
-       -> src/model-replacement.ts
-       -> src/session-cleanup.ts
   -> src/operations.ts
+       -> src/agent-targets.ts
        -> src/contract.ts -> src/schemas.ts
        -> src/agent-tool.ts
-       -> src/filter-policy.ts (via model-fetch.ts)
        -> src/model-fetch.ts
        -> src/model-replacement.ts
        -> src/session-cleanup.ts
 
-src/control-ui.ts -> src/settings-view.ts -> src/filter-policy.ts
+src/agent-tool.ts -> src/model-fetch.ts -> src/agent-targets.ts
+                                       -> src/filter-policy.ts
+                 -> src/model-replacement.ts
+                 -> src/session-cleanup.ts
+src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
+                                       -> src/filter-policy.ts
                                        -> src/contract.ts -> src/schemas.ts
 ```
 
@@ -42,8 +43,8 @@ src/control-ui.ts -> src/settings-view.ts -> src/filter-policy.ts
 
 | Concern | Current locations | Governance direction |
 | --- | --- | --- |
-| Filter matching and regex validation | `src/filter-policy.ts`; UI/error presentation in `src/settings-view.ts` | The matching policy has one domain implementation; locale-specific error rendering remains UI-owned |
-| Target Agent normalization | `src/model-fetch.ts`, `src/operations.ts`, `src/settings-view.ts` | Audit and converge only after confirming empty-list and fallback semantics |
+| Filter matching and regex validation | `src/filter-policy.ts`; UI/error presentation in `src/settings-view.ts` | The matching policy has one domain implementation; `src/architecture-boundaries.test.ts` enforces its consumers |
+| Target Agent normalization | `src/agent-targets.ts`; config, operation and UI consumers | The normalizer preserves first-seen order, and the architecture test enforces every consumer |
 | Agent list compatibility | `agents.entries` and legacy `agents.list` readers in `src/model-fetch.ts`; consumers in session cleanup/reference traversal | Preserve both while supported by OpenClaw; confirm retirement contract before removal |
 | Model-reference discovery and rewrite | `src/model-fetch.ts` walker; migration in same module | Keep one authoritative path set; consider extracting a domain module with contract tests |
 | Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |

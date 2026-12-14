@@ -1,0 +1,81 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parse } from "@babel/parser";
+import { describe, expect, it } from "vitest";
+
+type AstNode = Record<string, unknown>;
+
+function sourceAst(file: string) {
+  const source = readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf8");
+  return parse(source, { sourceType: "module", plugins: ["typescript"] });
+}
+
+function visit(node: unknown, inspect: (value: AstNode) => void): void {
+  if (Array.isArray(node)) {
+    node.forEach((child) => visit(child, inspect));
+    return;
+  }
+  if (node === null || typeof node !== "object") return;
+  const value = node as AstNode;
+  inspect(value);
+  Object.values(value).forEach((child) => visit(child, inspect));
+}
+
+function importsName(file: string, modulePath: string, name: string): boolean {
+  const ast = sourceAst(file);
+  let found = false;
+  visit(ast.program, (node) => {
+    if (node.type !== "ImportDeclaration" || node.source === null || typeof node.source !== "object") {
+      return;
+    }
+    const source = node.source as AstNode;
+    const specifiers = Array.isArray(node.specifiers) ? node.specifiers : [];
+    found ||= source.value === modulePath && specifiers.some((specifier) => {
+      if (specifier === null || typeof specifier !== "object") return false;
+      const imported = (specifier as AstNode).imported;
+      return imported !== null && typeof imported === "object" &&
+        (imported as AstNode).name === name;
+    });
+  });
+  return found;
+}
+
+function hasRegExpConstructor(file: string): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (node.type !== "NewExpression" || node.callee === null || typeof node.callee !== "object") {
+      return;
+    }
+    const callee = node.callee as AstNode;
+    found ||= callee.type === "Identifier" && callee.name === "RegExp";
+  });
+  return found;
+}
+
+function hasLegacyAgentNormalizer(file: string): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (node.type !== "FunctionDeclaration" || node.id === null || typeof node.id !== "object") {
+      return;
+    }
+    const id = node.id as AstNode;
+    found ||= id.name === "normalizeAgentIds" || id.name === "normalizeTargetAgents";
+  });
+  return found;
+}
+
+describe("architecture boundaries", () => {
+  it("routes UI and Agent model selection through one filter policy", () => {
+    for (const file of ["model-fetch.ts", "settings-view.ts"]) {
+      expect(importsName(file, "./filter-policy.js", "evaluateModelFilter")).toBe(true);
+      expect(hasRegExpConstructor(file)).toBe(false);
+    }
+  });
+
+  it("routes config, operations, and UI Agent IDs through one normalizer", () => {
+    for (const file of ["model-fetch.ts", "operations.ts", "settings-view.ts"]) {
+      expect(importsName(file, "./agent-targets.js", "normalizeTargetAgentIds")).toBe(true);
+      expect(hasLegacyAgentNormalizer(file)).toBe(false);
+    }
+  });
+});

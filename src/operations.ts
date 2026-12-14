@@ -5,6 +5,7 @@ import type {
   PluginJsonValue,
   PluginSessionActionContext,
 } from "openclaw/plugin-sdk/core";
+import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { modelFetchContract } from "./contract.js";
 import {
   applyModelReferenceProtection,
@@ -130,11 +131,6 @@ function normalizeFilter(filter: ModelFilterConfig): ModelFilterConfig {
   if (typeof filter.excludeRegex === "string") normalized.excludeRegex = filter.excludeRegex;
 
   return normalized;
-}
-
-function normalizeTargetAgents(targetAgents: readonly string[] | undefined): string[] {
-  if (!targetAgents || targetAgents.length === 0) return [];
-  return [...new Set(targetAgents.map((id) => id.trim()).filter((id) => id.length > 0))];
 }
 
 function configPath(providerId: string): string {
@@ -284,7 +280,7 @@ function ensurePluginEntry(
   providers[providerId] = {
     ...existingProvider,
     filter,
-    targetAgents: normalizeTargetAgents(targetAgents),
+    targetAgents: normalizeTargetAgentIds(targetAgents),
   };
   pluginConfig.providers = providers;
   entry.config = pluginConfig;
@@ -319,7 +315,7 @@ export function createModelFetchOperations({
   }
 
   function savedTargetAgents(providerId: string, config = currentConfig()): string[] {
-    return normalizeTargetAgents(resolveProviderTargetAgents(providerId, config, factoryConfig));
+    return normalizeTargetAgentIds(resolveProviderTargetAgents(providerId, config, factoryConfig));
   }
 
   /**
@@ -490,7 +486,7 @@ export function createModelFetchOperations({
     const nextTargetAgents =
       targetAgents === undefined
         ? savedTargetAgents(provider, config)
-        : normalizeTargetAgents(targetAgents);
+        : normalizeTargetAgentIds(targetAgents);
 
     const result = await mutateConfigFileWithRetry(runtime, {
       base: "source",
@@ -564,7 +560,7 @@ export function createModelFetchOperations({
       computed,
     );
 
-    const nextTargetAgents = normalizeTargetAgents(
+    const nextTargetAgents = normalizeTargetAgentIds(
       targetAgents ?? savedTargetAgents(provider),
     );
     let syncedAgents: string[] = [];

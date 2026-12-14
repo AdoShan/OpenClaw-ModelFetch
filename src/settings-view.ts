@@ -1,5 +1,6 @@
 import { createFeatureClient } from "openclaw/plugin-sdk/feature-contract";
 import type { ControlUiView, ControlUiViewContext } from "openclaw/plugin-sdk/control-ui";
+import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { modelFetchContract } from "./contract.js";
 import type {
@@ -597,11 +598,6 @@ function cloneFilter(filter: ModelFilterConfig): ModelFilterConfig {
   };
 }
 
-function normalizeAgentTargets(targetAgents: readonly string[] | undefined): string[] {
-  if (!targetAgents || targetAgents.length === 0) return [];
-  return [...new Set(targetAgents.map((id) => id.trim()).filter((id) => id.length > 0))];
-}
-
 function manualIds(filter: ModelFilterConfig): Set<string> {
   return new Set(
     (filter.manualIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0),
@@ -1134,7 +1130,7 @@ export function mountModelFetchSettings(
       if (initializeDrafts || !drafts.has(provider.id)) {
         drafts.set(provider.id, {
           filter: cloneFilter(provider.filter),
-          targetAgents: normalizeAgentTargets(provider.targetAgents),
+          targetAgents: normalizeTargetAgentIds(provider.targetAgents),
           dirty: false,
         });
       }
@@ -1218,10 +1214,10 @@ export function mountModelFetchSettings(
       });
       if (disposed || context.signal.aborted) return;
       provider.filter = cloneFilter(output.filter);
-      provider.targetAgents = normalizeAgentTargets(output.targetAgents);
+      provider.targetAgents = normalizeTargetAgentIds(output.targetAgents);
       drafts.set(provider.id, {
         filter: cloneFilter(output.filter),
-        targetAgents: normalizeAgentTargets(output.targetAgents),
+        targetAgents: normalizeTargetAgentIds(output.targetAgents),
         dirty: false,
       });
       setNotice(m.savedNotice(provider.label));
