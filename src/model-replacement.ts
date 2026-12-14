@@ -4,16 +4,18 @@ import type {
   ProtectedModel,
 } from "./schemas.js";
 import {
-  applyModelReferenceProtection,
-  collectCaseVariantRelations,
   getProvider,
-  migrateModelRefEntries,
-  rewriteModelReferences,
   syncAgentModelEntries,
   syncConfiguredModelPolicyAllow,
   type ModelDefinitionLike,
   type ProviderLike,
 } from "./model-fetch.js";
+import {
+  applyModelReferenceProtection,
+  collectCaseVariantRelations,
+  migrateModelRefEntries,
+  rewriteModelReferences,
+} from "./model-references.js";
 
 export type NormalizedRewrite = {
   protectedModelId: string;

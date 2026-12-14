@@ -6,7 +6,6 @@ import type {
   OpenClawPluginToolContext,
 } from "openclaw/plugin-sdk/core";
 import {
-  applyModelReferenceProtection,
   fetchProviderModels,
   getProvider,
   mergeModels,
@@ -15,6 +14,7 @@ import {
   resolveEffectiveFilter,
   selectFetchedModels,
 } from "./model-fetch.js";
+import { applyModelReferenceProtection } from "./model-references.js";
 import { resolveProviderStrategy } from "./provider-strategy.js";
 import { mutateConfigFileWithRetry, replaceProviderModels } from "./model-replacement.js";
 import {

@@ -10,13 +10,9 @@ import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { modelFetchContract } from "./contract.js";
 import { resolveProviderStrategy } from "./provider-strategy.js";
 import {
-  applyModelReferenceProtection,
-  collectCaseVariantRelations,
-  collectModelReferenceUsages,
   fetchProviderModels,
   getProvider,
   mergeModels,
-  resolveDefaultModelRef,
   resolveApiKey,
   selectFetchedModels,
   syncAgentModelEntries,
@@ -26,6 +22,12 @@ import {
   type ModelFilterConfig,
   type ProviderLike,
 } from "./model-fetch.js";
+import {
+  applyModelReferenceProtection,
+  collectCaseVariantRelations,
+  collectModelReferenceUsages,
+  resolveDefaultModelRef,
+} from "./model-references.js";
 import { runModelFetch } from "./agent-tool.js";
 import {
   mutateConfigFileWithRetry,

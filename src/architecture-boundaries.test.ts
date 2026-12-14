@@ -201,27 +201,39 @@ describe("architecture boundaries", () => {
   });
 
   it("keeps Agent config projection in its owning module", () => {
-    for (const file of ["model-fetch.ts", "operations.ts", "session-cleanup.ts"]) {
+    for (const file of ["model-references.ts", "operations.ts", "session-cleanup.ts"]) {
       expect(importsName(file, "./agent-config.js", "listConfiguredAgentEntries")).toBe(true);
     }
     expect(hasLocalFunction("model-fetch.ts", "listConfiguredAgentEntries")).toBe(false);
   });
 
   it("keeps Agent config writers on authored entries while reference scans may read projections", () => {
-    expect(importsName("model-fetch.ts", "./agent-config.js", "listAuthoredAgentEntries"))
+    expect(importsName("model-references.ts", "./agent-config.js", "listAuthoredAgentEntries"))
       .toBe(true);
-    for (const writer of [
-      "syncConfiguredModelPolicyAllow",
-      "syncAgentModelEntries",
+    expect(callsName("model-fetch.ts", "syncConfiguredModelPolicyAllow", "listAuthoredAgentEntries"))
+      .toBe(true);
+    expect(callsName("model-fetch.ts", "syncAgentModelEntries", "listAuthoredAgentEntries"))
+      .toBe(true);
+    expect(callsName("model-references.ts", "migrateModelRefEntries", "listAuthoredAgentEntries"))
+      .toBe(true);
+    expect(callsName("model-references.ts", "forEachExplicitModelReference", "listConfiguredAgentEntries"))
+      .toBe(true);
+    expect(callsName("model-references.ts", "forEachExplicitModelReference", "listAuthoredAgentEntries"))
+      .toBe(true);
+  });
+
+  it("keeps model-reference semantics owned by the model-reference module", () => {
+    expect(importsName("model-fetch.ts", "./model-references.js", "toModelRef")).toBe(true);
+    for (const name of [
+      "applyModelReferenceProtection",
+      "collectCaseVariantRelations",
+      "collectModelReferenceUsages",
       "migrateModelRefEntries",
+      "resolveDefaultModelRef",
+      "rewriteModelReferences",
     ]) {
-      expect(callsName("model-fetch.ts", writer, "listAuthoredAgentEntries")).toBe(true);
-      expect(callsName("model-fetch.ts", writer, "listConfiguredAgentEntries")).toBe(false);
+      expect(hasLocalFunction("model-fetch.ts", name)).toBe(false);
     }
-    expect(callsName("model-fetch.ts", "forEachExplicitModelReference", "listConfiguredAgentEntries"))
-      .toBe(true);
-    expect(callsName("model-fetch.ts", "forEachExplicitModelReference", "listAuthoredAgentEntries"))
-      .toBe(true);
   });
 
   it("resolves provider filter and Agent strategy from one config source", () => {

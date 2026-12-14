@@ -9,6 +9,7 @@ src/agent-config.ts
 src/agent-targets.ts
 src/agent-tool.ts
   -> src/model-fetch.ts
+  -> src/model-references.ts
   -> src/model-replacement.ts
   -> src/provider-strategy.ts
   -> src/schemas.ts
@@ -28,10 +29,15 @@ src/model-fetch.ts
   -> src/agent-config.ts
   -> src/agent-targets.ts
   -> src/filter-policy.ts
+  -> src/model-references.ts
   -> src/provider-strategy.ts
+  -> src/schemas.ts
+src/model-references.ts
+  -> src/agent-config.ts
   -> src/schemas.ts
 src/model-replacement.ts
   -> src/model-fetch.ts
+  -> src/model-references.ts
   -> src/schemas.ts
 src/operations.ts
   -> src/agent-config.ts
@@ -39,6 +45,7 @@ src/operations.ts
   -> src/agent-tool.ts
   -> src/contract.ts
   -> src/model-fetch.ts
+  -> src/model-references.ts
   -> src/model-replacement.ts
   -> src/provider-strategy.ts
   -> src/schemas.ts
@@ -57,7 +64,7 @@ src/settings-view.ts
   -> src/schemas.ts
 ```
 
-`agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` still mixes filter/config behavior, Agent synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
+`agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` owns filter/config behavior, Agent synchronization, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `model-references.ts` owns model-reference discovery, alias resolution, protection, rewriting, migration and default-model resolution. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
 
 `provider-strategy.ts` resolves saved filter and target-Agent settings together from one source. A runtime `plugins.entries.model-fetch.config.providers` map takes precedence as a whole; factory configuration is a fallback only when that runtime provider map is absent. A missing provider within a present runtime map does not inherit factory settings.
 
@@ -85,7 +92,7 @@ src/settings-view.ts
 | Target Agent normalization | `src/agent-targets.ts`; config, operation and UI consumers | The normalizer preserves first-seen order, and the architecture test enforces every consumer |
 | Saved Provider strategy source | `src/provider-strategy.ts` | Filter and target Agents share one runtime-versus-factory source decision; tests cover precedence and no per-field fallback |
 | Agent list compatibility | Authored `agents.entries` and read-only runtime `agents.list` projection in `src/agent-config.ts` | Writers use authored entries only; runtime reference reads report canonical `agents.entries.<id>` paths. Keep the read fallback until the supported-host contract permits retirement |
-| Model-reference discovery and rewrite | `src/model-fetch.ts` walker; migration in same module | Keep one authoritative path set; consider extracting a domain module with contract tests |
+| Model-reference discovery and rewrite | `src/model-references.ts` | One authoritative path walker and migration implementation; consumers depend on this domain module instead of the network/config module |
 | Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |
 | Error localization | Backend Chinese messages in `src/operations.ts` and regex translations in `src/settings-view.ts` | Replace fragile message matching with typed error codes only if operation contract can preserve host-visible messages |
 | Plugin metadata | `package.json` (npm release version), `openclaw.plugin.json` (host manifest), `src/schemas.ts` (runtime config validation) | Version and discovery/runtime config schema copies are contract-checked; differing descriptions are intentional audience-specific metadata |

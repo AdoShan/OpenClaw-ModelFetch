@@ -4,7 +4,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 
 ## High Priority
 
-- [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code. ACE and direct call/reference inspection confirm it combines provider config/strategy, Agent synchronization, reference discovery/migration, endpoint construction, guarded transport, response parsing and mapping.
+- [x] Extract the model-reference domain from `model-fetch.ts` after ACE and direct call/reference inspection confirmed a coherent boundary: reference walking, alias resolution, protection, rewriting, migration, case variants and default-model resolution now live in `model-references.ts`.
 - [x] Extract the shared authored-entry/legacy-list projection to `agent-config.ts` and migrate sync, operation, and session-cleanup callers.
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.

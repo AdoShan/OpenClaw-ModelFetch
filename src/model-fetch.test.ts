@@ -2,16 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import entry from "./index.js";
 import { getToolPluginMetadata } from "openclaw/plugin-sdk/tool-plugin";
 import {
-  applyModelReferenceProtection,
   buildModelsEndpoint,
-  collectCaseVariantRelations,
-  collectModelReferenceUsages,
   fetchProviderModels,
   mergeModels,
-  migrateModelRefEntries,
-  resolveDefaultModelRef,
   resolveEffectiveFilter,
-  rewriteModelReferences,
   syncAgentModelEntries,
   selectFetchedModels,
   syncConfiguredModelPolicyAllow,
@@ -20,6 +14,14 @@ import {
   type ModelFetchToolResult,
   type ProviderLike,
 } from "./model-fetch.js";
+import {
+  applyModelReferenceProtection,
+  collectCaseVariantRelations,
+  collectModelReferenceUsages,
+  migrateModelRefEntries,
+  resolveDefaultModelRef,
+  rewriteModelReferences,
+} from "./model-references.js";
 import { createModelFetchTool } from "./agent-tool.js";
 import type { ModelFetchSessionCleanup } from "./session-cleanup.js";
 import { ssrfPolicyFromAllowPrivateNetwork } from "openclaw/plugin-sdk/ssrf-runtime";
