@@ -9,10 +9,13 @@
 
 ## Decision
 
-`src/agent-config.ts` owns the Agent config entry projection and its `AgentConfigEntryLike` shape. Every consumer imports the projection from that module; `model-fetch.ts` no longer re-exports or defines it. The historical `agents.list` fallback stays until the supported OpenClaw contract proves it can be retired.
+`src/agent-config.ts` owns both the authored-entry projection and the read-only configured-entry projection, plus their shared `AgentConfigEntryLike` shape. The latter may read OpenClaw's non-enumerable runtime `agents.list` fallback when authored `agents.entries` is absent, but the value is not part of the writable config draft.
+
+All config mutations use `listAuthoredAgentEntries` and write canonical `agents.entries.<id>` paths. Runtime projection reads used to protect model references also report canonical `agents.entries.<id>` paths, so UI output does not expose an ephemeral runtime representation. The compatibility read remains until the supported OpenClaw contract proves it can be retired; it does not imply compatibility for writing `agents.list`.
 
 ## Consequences
 
 - Agent config compatibility and ordering behavior are tested at their owning module.
 - Session cleanup no longer depends on the remote model-fetch module for an Agent config read.
-- Runtime-list compatibility remains explicit rather than being removed without a host-version guarantee.
+- Runtime-list compatibility is read-only and covered by projection tests.
+- AST architecture tests require every current Agent writer to depend on the authored projection and disallow its configured/runtime projection.

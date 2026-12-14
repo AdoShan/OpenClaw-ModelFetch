@@ -4,7 +4,11 @@ import {
 } from "openclaw/plugin-sdk/ssrf-runtime";
 import { readResponseWithLimit } from "openclaw/plugin-sdk/media-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/core";
-import { listConfiguredAgentEntries, type AgentConfigEntryLike } from "./agent-config.js";
+import {
+  listAuthoredAgentEntries,
+  listConfiguredAgentEntries,
+  type AgentConfigEntryLike,
+} from "./agent-config.js";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { resolveProviderStrategy } from "./provider-strategy.js";
@@ -68,7 +72,6 @@ type ConfigLike = {
       };
     };
     entries?: Record<string, AgentConfigEntryLike | undefined>;
-    list?: (AgentConfigEntryLike & { id?: string })[];
   };
   models?: {
     providers?: Record<string, ProviderLike | undefined>;
@@ -186,7 +189,7 @@ export function syncConfiguredModelPolicyAllow(
   const selectedAgents = normalizeTargetAgentIds(options.targetAgents);
   const forcedAgentSet = selectedAgents.length > 0 ? new Set(selectedAgents) : null;
   const syncedAgents: string[] = [];
-  for (const { id: agentId, entry } of listConfiguredAgentEntries(cfg)) {
+  for (const { id: agentId, entry } of listAuthoredAgentEntries(cfg)) {
     if (!entry?.modelPolicy) continue;
     const normalized = normalizeAllowList(entry.modelPolicy.allow);
     const shouldSync =
@@ -226,7 +229,7 @@ export function syncAgentModelEntries(
   if (selectedAgents.length === 0) return { syncedAgents: [] };
 
   const agentEntries = new Map(
-    listConfiguredAgentEntries(cfg).map(({ id, entry }) => [id, entry]),
+    listAuthoredAgentEntries(cfg).map(({ id, entry }) => [id, entry]),
   );
   const syncedAgents: string[] = [];
   for (const agentId of selectedAgents) {
@@ -298,28 +301,12 @@ function agentIdForReferencePath(
   config: unknown,
   path: string,
 ): string | undefined {
-  const cfg = config as ConfigLike | undefined;
-  const agents = cfg?.agents;
-  if (!agents) return undefined;
-
-  if (isRecord(agents.entries)) {
-    const prefix = "agents.entries.";
-    if (path.startsWith(prefix)) {
-      return Object.keys(agents.entries)
-        .filter((id) => path.startsWith(`${prefix}${id}.`))
-        .sort((left, right) => right.length - left.length)[0];
-    }
-  }
-
-  if (Array.isArray(agents.list)) {
-    const match = /^agents\.list\[(\d+)\]\./.exec(path);
-    if (!match) return undefined;
-    const entry = agents.list[Number(match[1])];
-    return isRecord(entry) && typeof entry.id === "string"
-      ? entry.id.trim() || undefined
-      : undefined;
-  }
-  return undefined;
+  const prefix = "agents.entries.";
+  if (!path.startsWith(prefix)) return undefined;
+  return listConfiguredAgentEntries(config)
+    .map(({ id }) => id)
+    .filter((id) => path.startsWith(`${prefix}${id}.`))
+    .sort((left, right) => right.length - left.length)[0];
 }
 
 export function selectFetchedModels(
@@ -529,7 +516,11 @@ function visitProviderModelReference(
  * apply operation; deleting a model named here would leave a dangling
  * `provider/model` reference behind.
  */
-function forEachExplicitModelReference(config: unknown, visit: ModelReferenceVisitor): void {
+function forEachExplicitModelReference(
+  config: unknown,
+  visit: ModelReferenceVisitor,
+  includeRuntimeAgentProjection = false,
+): void {
   if (!isRecord(config)) return;
 
   const tools = isRecord(config.tools) ? config.tools : undefined;
@@ -559,19 +550,11 @@ function forEachExplicitModelReference(config: unknown, visit: ModelReferenceVis
   const defaults = asOptionalRecord(agents?.defaults);
   if (defaults) visitAgentModelReferences("agents.defaults", defaults, false, visit);
 
-  if (agents && isRecord(agents.entries)) {
-    for (const agentId of Object.keys(agents.entries).sort((left, right) => left.localeCompare(right))) {
-      const entry = agents.entries[agentId];
-      if (isRecord(entry)) {
-        visitAgentModelReferences(`agents.entries.${agentId}`, entry, true, visit);
-      }
-    }
-  } else if (agents && Array.isArray(agents.list)) {
-    agents.list.forEach((entry, index) => {
-      if (isRecord(entry)) {
-        visitAgentModelReferences(`agents.list[${index}]`, entry, true, visit);
-      }
-    });
+  const agentEntries = includeRuntimeAgentProjection
+    ? listConfiguredAgentEntries(config)
+    : listAuthoredAgentEntries(config);
+  for (const { id, entry } of agentEntries) {
+    visitAgentModelReferences(`agents.entries.${id}`, entry, true, visit);
   }
 
   const tts = asOptionalRecord(config.tts);
@@ -759,21 +742,9 @@ export function migrateModelRefEntries(
     rewriteAllowList(agent.modelPolicy, "allow", `${basePath}.modelPolicy`);
   };
 
-  if (isRecord(agents.entries)) {
-    for (const agentId of Object.keys(agents.entries).sort((left, right) =>
-      left.localeCompare(right),
-    )) {
-      if (agentScope && !agentScope.has(agentId)) continue;
-      migrateAgent(agents.entries[agentId], `agents.entries.${agentId}`);
-    }
-  } else if (Array.isArray(agents.list)) {
-    agents.list.forEach((entry, index) => {
-      const agent = asOptionalRecord(entry);
-      const agentId =
-        typeof agent?.id === "string" && agent.id.trim() ? agent.id.trim() : undefined;
-      if (agentScope && (!agentId || !agentScope.has(agentId))) return;
-      migrateAgent(agent, `agents.list[${index}]`);
-    });
+  for (const { id: agentId, entry } of listAuthoredAgentEntries(draft)) {
+    if (agentScope && !agentScope.has(agentId)) continue;
+    migrateAgent(entry, `agents.entries.${agentId}`);
   }
 
   return {
@@ -863,7 +834,7 @@ export function collectModelReferenceUsages(
     const usage = targets.get(ref) ?? targets.get(aliases.get(ref.toLowerCase()) ?? "");
     if (!usage) return;
     if (!usage.references.includes(reference.path)) usage.references.push(reference.path);
-  });
+  }, true);
 
   const usages = [...targets.values()].filter((usage) => usage.references.length > 0);
   for (const usage of usages) {
@@ -974,21 +945,9 @@ export function resolveDefaultModelRef(config: unknown): string | undefined {
     collectModelAliases(config, agentId).get(ref.toLowerCase()) ?? ref;
   if (defaultPrimary) return resolveAlias(defaultPrimary);
 
-  if (isRecord(agents.entries)) {
-    for (const agentId of Object.keys(agents.entries).sort((left, right) =>
-      left.localeCompare(right),
-    )) {
-      const primary = readPrimary(agents.entries[agentId]);
-      if (primary) return resolveAlias(primary, agentId);
-    }
-  }
-  if (Array.isArray(agents.list)) {
-    for (const entry of agents.list) {
-      const primary = readPrimary(entry);
-      const agentId =
-        isRecord(entry) && typeof entry.id === "string" ? entry.id : undefined;
-      if (primary) return resolveAlias(primary, agentId);
-    }
+  for (const { id, entry } of listConfiguredAgentEntries(config)) {
+    const primary = readPrimary(entry);
+    if (primary) return resolveAlias(primary, id);
   }
   return undefined;
 }

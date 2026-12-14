@@ -37,6 +37,19 @@ function model(id: string, name = id): ModelDefinitionLike {
   };
 }
 
+function withRuntimeAgentListProjection<T extends { agents: object }>(
+  config: T,
+  entries: unknown[],
+): T & { agents: T["agents"] & { list: unknown[] } } {
+  Object.defineProperty(config.agents, "list", {
+    configurable: true,
+    enumerable: false,
+    value: entries,
+    writable: false,
+  });
+  return config as T & { agents: T["agents"] & { list: unknown[] } };
+}
+
 describe("model-fetch metadata", () => {
   it("declares the model_fetch tool and provider filter config", () => {
     const metadata = getToolPluginMetadata(entry);
@@ -102,12 +115,11 @@ describe("filtering", () => {
 });
 
 describe("agent synchronization", () => {
-  it("supports legacy agent lists and still syncs provider-scoped agents", () => {
-    const draft = {
+  it("syncs authored entries without writing the runtime-only list projection", () => {
+    const draft = withRuntimeAgentListProjection({
       agents: {
-        list: [
-          {
-            id: "main",
+        entries: {
+          main: {
             modelPolicy: {
               allow: ["proxy/old-model", "other/model"],
             },
@@ -116,8 +128,7 @@ describe("agent synchronization", () => {
               "other/model": { alias: "Other" },
             },
           },
-          {
-            id: "worker",
+          worker: {
             modelPolicy: {
               allow: ["proxy/old-model"],
             },
@@ -125,32 +136,38 @@ describe("agent synchronization", () => {
               "proxy/old-model": {},
             },
           },
-        ],
+        },
       },
-    };
+    },
+    [{ id: "legacy-runtime", modelPolicy: { allow: ["proxy/old-model"] } }],
+    );
     const models = [model("new-model")];
 
     const allowResult = syncConfiguredModelPolicyAllow(draft, "proxy", models, {
       targetAgents: ["main"],
     });
     expect(allowResult.syncedAgents).toEqual(["main", "worker"]);
-    expect(draft.agents.list[0].modelPolicy.allow).toEqual([
+    expect(draft.agents.entries.main.modelPolicy.allow).toEqual([
       "other/model",
       "proxy/new-model",
     ]);
-    expect(draft.agents.list[1].modelPolicy.allow).toEqual(["proxy/new-model"]);
+    expect(draft.agents.entries.worker.modelPolicy.allow).toEqual(["proxy/new-model"]);
+    expect(
+      (draft.agents.list[0] as { modelPolicy: { allow: unknown } }).modelPolicy.allow,
+    ).toEqual(["proxy/old-model"]);
 
     const modelResult = syncAgentModelEntries(draft, "proxy", models, {
       targetAgents: allowResult.syncedAgents,
     });
     expect(modelResult.syncedAgents).toEqual(["main", "worker"]);
-    expect(draft.agents.list[0].models).toEqual({
+    expect(draft.agents.entries.main.models).toEqual({
       "proxy/new-model": {},
       "other/model": { alias: "Other" },
     });
-    expect(draft.agents.list[1].models).toEqual({
+    expect(draft.agents.entries.worker.models).toEqual({
       "proxy/new-model": {},
     });
+    expect((draft.agents.list[0] as { models?: unknown }).models).toBeUndefined();
   });
 });
 
@@ -438,9 +455,12 @@ describe("model reference protection", () => {
     ]);
   });
 
-  it("scans legacy agent list entries", () => {
+  it("scans the runtime Agent projection with canonical authored paths", () => {
     const usages = collectModelReferenceUsages(
-      { agents: { list: [{ model: "openrouter/list-model" }] } },
+      withRuntimeAgentListProjection(
+        { agents: { entries: {} } },
+        [{ id: "main", model: "openrouter/list-model" }],
+      ),
       "openrouter",
       ["list-model"],
     );
@@ -448,7 +468,7 @@ describe("model reference protection", () => {
       {
         modelId: "list-model",
         ref: "openrouter/list-model",
-        references: ["agents.list[0].model"],
+        references: ["agents.entries.main.model"],
       },
     ]);
   });
@@ -562,6 +582,19 @@ describe("model reference rewriting", () => {
     const draft = structuredClone(config);
     const result = rewriteModelReferences(draft, "magpie/auto/old", "magpie/auto/old");
     expect(result.changed).toBe(false);
+  });
+
+  it("does not rewrite references found only in the runtime Agent projection", () => {
+    const draft = withRuntimeAgentListProjection(
+      { agents: { entries: {} } },
+      [{ id: "main", model: "magpie/auto/old" }],
+    );
+
+    expect(rewriteModelReferences(draft, "magpie/auto/old", "magpie/auto/new")).toEqual({
+      changed: false,
+      paths: [],
+    });
+    expect((draft.agents.list[0] as { model: string }).model).toBe("magpie/auto/old");
   });
 
   it("resolves the default model from the agent defaults", () => {
@@ -751,25 +784,25 @@ describe("model reference entry migration", () => {
     ]);
   });
 
-  it("migrates legacy agent list entries and honours their ids", () => {
+  it("migrates authored agent entries and honours their ids", () => {
     const draft = {
       agents: {
-        list: [
-          {
+        entries: {
+          main: {
             id: "main",
             models: {
               "magpie/auto/MiniMax-M3": { alias: "Minimax" },
             },
             modelPolicy: { allow: ["magpie/auto/MiniMax-M3"] },
           },
-          {
+          worker: {
             id: "worker",
             models: {
               "magpie/auto/MiniMax-M3": { alias: "Worker alias" },
             },
             modelPolicy: { allow: ["magpie/auto/MiniMax-M3"] },
           },
-        ],
+        },
       },
     };
 
@@ -779,14 +812,14 @@ describe("model reference entry migration", () => {
       { targetAgents: ["main"] },
     );
 
-    expect(draft.agents.list[0]).toEqual({
+    expect(draft.agents.entries.main).toEqual({
       id: "main",
       models: {
         "magpie/auto/minimax-m3": { alias: "Minimax" },
       },
       modelPolicy: { allow: ["magpie/auto/minimax-m3"] },
     });
-    expect(draft.agents.list[1]).toEqual({
+    expect(draft.agents.entries.worker).toEqual({
       id: "worker",
       models: {
         "magpie/auto/MiniMax-M3": { alias: "Worker alias" },
@@ -794,9 +827,27 @@ describe("model reference entry migration", () => {
       modelPolicy: { allow: ["magpie/auto/MiniMax-M3"] },
     });
     expect(result.paths).toEqual([
-      "agents.list[0].modelPolicy.allow",
-      "agents.list[0].models.magpie/auto/minimax-m3",
+      "agents.entries.main.modelPolicy.allow",
+      "agents.entries.main.models.magpie/auto/minimax-m3",
     ]);
+  });
+
+  it("does not migrate entries found only in the runtime Agent projection", () => {
+    const draft = withRuntimeAgentListProjection(
+      { agents: { entries: {} } },
+      [{
+        id: "main",
+        models: { "magpie/auto/MiniMax-M3": { alias: "Minimax" } },
+        modelPolicy: { allow: ["magpie/auto/MiniMax-M3"] },
+      }],
+    );
+
+    expect(migrateModelRefEntries(
+      draft,
+      [{ fromRef: "magpie/auto/MiniMax-M3", toRef: "magpie/auto/minimax-m3" }],
+    )).toEqual({ changed: false, paths: [] });
+    expect((draft.agents.list[0] as { modelPolicy: { allow: string[] } }).modelPolicy.allow)
+      .toEqual(["magpie/auto/MiniMax-M3"]);
   });
 
   it("reports no change when the stale spelling is absent", () => {

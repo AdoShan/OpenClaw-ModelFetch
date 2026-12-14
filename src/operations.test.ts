@@ -1146,12 +1146,11 @@ describe("Control UI operations", () => {
     });
   });
 
-  it("writes synchronized allowlists and model entries to runtime agent lists", async () => {
+  it("writes synchronized allowlists and model entries to authored agent entries", async () => {
     const { api, getConfig } = createApi({
       agents: {
-        entries: {},
-        list: [
-          {
+        entries: {
+          main: {
             id: "main",
             modelPolicy: {
               allow: ["minimax-portal/MiniMax-M2.5"],
@@ -1160,7 +1159,7 @@ describe("Control UI operations", () => {
               "minimax-portal/MiniMax-M2.5": {},
             },
           },
-        ],
+        },
       },
       ...baseConfig(
         {
@@ -1191,7 +1190,7 @@ describe("Control UI operations", () => {
       targetAgents: ["main"],
     });
 
-    expect(getConfig().agents?.list?.[0]).toMatchObject({
+    expect(getConfig().agents?.entries?.main).toMatchObject({
       id: "main",
       modelPolicy: {
         allow: ["minimax-portal/MiniMax-M3"],

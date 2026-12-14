@@ -159,6 +159,24 @@ function hasLocalFunction(file: string, name: string): boolean {
   return found;
 }
 
+function callsName(file: string, functionName: string, callName: string): boolean {
+  const ast = sourceAst(file);
+  let found = false;
+  visit(ast.program, (node) => {
+    if (node.type !== "FunctionDeclaration" || node.id === null || typeof node.id !== "object") {
+      return;
+    }
+    if ((node.id as AstNode).name !== functionName) return;
+    visit(node.body, (nested) => {
+      if (nested.type !== "CallExpression" || nested.callee === null || typeof nested.callee !== "object") {
+        return;
+      }
+      found ||= (nested.callee as AstNode).name === callName;
+    });
+  });
+  return found;
+}
+
 describe("architecture boundaries", () => {
   it("routes UI and Agent model selection through one filter policy", () => {
     for (const file of ["model-fetch.ts", "settings-view.ts"]) {
@@ -187,6 +205,23 @@ describe("architecture boundaries", () => {
       expect(importsName(file, "./agent-config.js", "listConfiguredAgentEntries")).toBe(true);
     }
     expect(hasLocalFunction("model-fetch.ts", "listConfiguredAgentEntries")).toBe(false);
+  });
+
+  it("keeps Agent config writers on authored entries while reference scans may read projections", () => {
+    expect(importsName("model-fetch.ts", "./agent-config.js", "listAuthoredAgentEntries"))
+      .toBe(true);
+    for (const writer of [
+      "syncConfiguredModelPolicyAllow",
+      "syncAgentModelEntries",
+      "migrateModelRefEntries",
+    ]) {
+      expect(callsName("model-fetch.ts", writer, "listAuthoredAgentEntries")).toBe(true);
+      expect(callsName("model-fetch.ts", writer, "listConfiguredAgentEntries")).toBe(false);
+    }
+    expect(callsName("model-fetch.ts", "forEachExplicitModelReference", "listConfiguredAgentEntries"))
+      .toBe(true);
+    expect(callsName("model-fetch.ts", "forEachExplicitModelReference", "listAuthoredAgentEntries"))
+      .toBe(true);
   });
 
   it("resolves provider filter and Agent strategy from one config source", () => {

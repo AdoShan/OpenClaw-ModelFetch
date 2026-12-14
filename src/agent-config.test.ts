@@ -1,13 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { listConfiguredAgentEntries } from "./agent-config.js";
+import {
+  listAuthoredAgentEntries,
+  listConfiguredAgentEntries,
+} from "./agent-config.js";
+
+function withRuntimeAgentListProjection<T extends { agents: object }>(
+  config: T,
+  entries: unknown[],
+): T {
+  Object.defineProperty(config.agents, "list", {
+    configurable: true,
+    enumerable: false,
+    value: entries,
+    writable: false,
+  });
+  return config;
+}
 
 describe("configured Agent projection", () => {
   it("returns the original draft objects for in-place configuration writes", () => {
     const authored = { models: {} };
-    const legacy = { id: "main", models: {} };
     expect(listConfiguredAgentEntries({ agents: { entries: { main: authored } } })[0].entry)
       .toBe(authored);
-    expect(listConfiguredAgentEntries({ agents: { list: [legacy] } })[0].entry).toBe(legacy);
+  });
+
+  it("reads the deprecated non-enumerable runtime projection without treating it as authored", () => {
+    const runtimeEntry = { id: "main", modelPolicy: { allow: ["proxy/model"] } };
+    const runtimeConfig = withRuntimeAgentListProjection(
+      { agents: { entries: {} } },
+      [runtimeEntry],
+    );
+
+    expect(listConfiguredAgentEntries(runtimeConfig)).toEqual([
+      { id: "main", entry: runtimeEntry },
+    ]);
+    expect(listAuthoredAgentEntries(runtimeConfig)).toEqual([]);
+    expect(Object.keys(runtimeConfig.agents)).toEqual(["entries"]);
+    expect(structuredClone(runtimeConfig).agents).toEqual({ entries: {} });
+  });
+
+  it("prefers authored entries and never mixes the runtime projection into draft writes", () => {
+    const authored = { models: {} };
+    const runtimeEntry = { id: "legacy", models: {} };
+    const runtimeConfig = withRuntimeAgentListProjection(
+      { agents: { entries: { main: authored } } },
+      [runtimeEntry],
+    );
+
+    expect(listConfiguredAgentEntries(runtimeConfig)).toEqual([
+      { id: "main", entry: authored },
+    ]);
+    expect(listAuthoredAgentEntries(runtimeConfig)).toEqual([
+      { id: "main", entry: authored },
+    ]);
   });
 
   it("prefers valid authored entries and returns them in stable ID order", () => {
@@ -25,23 +70,23 @@ describe("configured Agent projection", () => {
     ]);
   });
 
-  it("falls back to the runtime list when there are no valid authored entries", () => {
+  it("falls back to the runtime list when there are no authored entries", () => {
     const main = { modelPolicy: { allow: ["proxy/old-model"] } };
 
-    expect(listConfiguredAgentEntries({
-      agents: {
-        entries: {},
-        list: [{ id: " main ", ...main }],
-      },
-    })).toEqual([{ id: "main", entry: { id: " main ", ...main } }]);
+    expect(listConfiguredAgentEntries(withRuntimeAgentListProjection(
+      { agents: { entries: {} } },
+      [{ id: " main ", ...main }],
+    ))).toEqual([{ id: "main", entry: { id: " main ", ...main } }]);
   });
 
-  it("ignores malformed IDs and non-record list entries", () => {
-    expect(listConfiguredAgentEntries({
-      agents: {
-        entries: { " ": {}, malformed: undefined },
-        list: [null, { id: "  " }, { id: "worker" }],
-      },
-    })).toEqual([{ id: "worker", entry: { id: "worker" } }]);
+  it("ignores malformed IDs and non-record runtime entries", () => {
+    const config = withRuntimeAgentListProjection(
+      { agents: { entries: { " ": {}, malformed: undefined } } },
+      [null, { id: "  " }, { id: "worker" }],
+    );
+    expect(listConfiguredAgentEntries(config)).toEqual([
+      { id: "worker", entry: { id: "worker" } },
+    ]);
+    expect(listAuthoredAgentEntries(config)).toEqual([]);
   });
 });

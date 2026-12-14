@@ -17,7 +17,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [x] Add AST-enforced production module cycle checks and prevent Control UI modules from importing server writers/orchestration.
 - [x] Derive the complete production import graph from source and enforce exact synchronization with the documented architecture map.
 - [x] Contract-test `openclaw.plugin.json.configSchema` against the runtime TypeBox schema; OpenClaw requires the root manifest before plugin code loads and its builder does not generate this field.
-- [ ] Re-check `agents.entries` versus legacy `agents.list` compatibility against the installed and minimum supported OpenClaw versions before keeping or retiring either path.
+- [ ] Re-check whether the read-only runtime `agents.list` projection remains required against the installed and minimum supported OpenClaw versions; authored writes are now restricted to `agents.entries`.
 - [ ] Assess localization message ownership and reduce large settings-view state/render/action coupling without introducing forwarding layers.
 - [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics. Transport limits and response release are now enforced by contract tests; payload-specific parsing review remains open.
 - [ ] Inventory plugin manifest/package/build version repetition and generate only when a single authoritative source can be verified.
