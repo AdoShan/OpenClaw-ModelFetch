@@ -22,6 +22,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 
 ## Tooling and Operations
 
+- [x] Include every Vitest source in strict TypeScript checking and align test doubles with current SDK contracts.
 - [ ] Diagnose why `openclaw plugins validate` loaded a host requiring API 2026.12.9 despite `node_modules/openclaw` reporting 2026.10.10; align the validation host and lockfile without masking a real compatibility failure.
 - [ ] Run `npm pack --dry-run`, package file-boundary review, CI workflow review, and npm/release contract review for the next release-sized change.
 - [ ] Record module graph, cycle checks, test ownership and all future architecture invariants in CI as those boundaries are established.

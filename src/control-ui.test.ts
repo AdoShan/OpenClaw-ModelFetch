@@ -30,7 +30,7 @@ function createHost(overrides: { pinned?: boolean; canPin?: boolean } = {}) {
   });
   const isNavigationPinned = vi.fn((id: string) => pinned.has(id));
   const registerPage = vi.fn(() => () => {});
-  const registerNavigation = vi.fn(() => () => {});
+  const registerNavigation = vi.fn((_item: { id: string; defaultVisible?: boolean }) => () => {});
   const host = {
     ui: {
       registerPage,
@@ -73,10 +73,7 @@ describe("Model Fetch Control UI plugin", () => {
     plugin.activate(harness.host as never);
 
     expect(harness.registerNavigation).toHaveBeenCalledTimes(1);
-    const item = harness.registerNavigation.mock.calls[0]![0] as {
-      id: string;
-      defaultVisible?: boolean;
-    };
+    const item = harness.registerNavigation.mock.calls[0]![0];
     expect(item.id).toBe(NAVIGATION_ID);
     expect(item.defaultVisible).toBe(false);
   });

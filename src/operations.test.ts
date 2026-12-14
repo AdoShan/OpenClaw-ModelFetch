@@ -3,6 +3,8 @@ import type {
   OpenClawPluginApi,
   PluginSessionActionRegistration,
 } from "openclaw/plugin-sdk/core";
+import * as sessionStoreRuntime from "openclaw/plugin-sdk/session-store-runtime";
+import type { SessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
 import {
   createModelFetchOperations,
   registerModelFetchOperations,
@@ -115,8 +117,12 @@ function baseConfig(
 type FakeSessionEntry = {
   sessionKey: string;
   agentId: string;
-  entry: Record<string, unknown>;
+  entry: Partial<SessionEntry>;
 };
+
+function sessionEntry(entry: Partial<SessionEntry>): SessionEntry {
+  return entry as SessionEntry;
+}
 
 function createSessionStore(
   entries: FakeSessionEntry[],
@@ -126,21 +132,23 @@ function createSessionStore(
   const failing = new Set(options.failingSessionKeys ?? []);
 
   const listSessionEntries = vi.fn(
-    ({ agentId }: { agentId?: string }) =>
+    async ({ agentId }: Parameters<typeof sessionStoreRuntime.listSessionEntriesAsync>[0]) =>
       entries
         .filter(
           (item) =>
             item.agentId.toLowerCase() === (agentId ?? "").toLowerCase(),
         )
-        .map((item) => ({ sessionKey: item.sessionKey, entry: item.entry })),
+        .map((item) => ({ sessionKey: item.sessionKey, entry: sessionEntry(item.entry) })),
   );
   const getSessionEntryAsync = vi.fn(
-    async ({ sessionKey }: { sessionKey: string }) =>
-      byKey.get(sessionKey)?.entry,
+    async ({ sessionKey }: Parameters<typeof sessionStoreRuntime.getSessionEntryAsync>[0]) => {
+      const entry = byKey.get(sessionKey)?.entry;
+      return entry ? sessionEntry(entry) : undefined;
+    },
   );
-  const patchSessionEntry = vi.fn(async ({ sessionKey }: { sessionKey: string }) => {
+  const patchSessionEntry = vi.fn(async ({ sessionKey }: Parameters<typeof sessionStoreRuntime.patchSessionEntry>[0]) => {
     if (failing.has(sessionKey)) throw new Error(`patch failed: ${sessionKey}`);
-    return {};
+    return sessionEntry({});
   });
 
   return { listSessionEntries, getSessionEntryAsync, patchSessionEntry };
@@ -295,7 +303,7 @@ describe("Control UI operations", () => {
 
     const pluginFilters = (
       getConfig().plugins?.entries?.["model-fetch"]?.config as {
-        providers: Record<string, { filter: unknown }>;
+        providers: Record<string, { filter: unknown; targetAgents?: string[] }>;
       }
     ).providers;
     expect(pluginFilters.openrouter.filter).toEqual({
@@ -639,10 +647,8 @@ describe("Control UI operations", () => {
         preserveActivity: true,
       }),
     );
-    const patch = patchSessionEntry.mock.calls[0][0] as {
-      update: () => Record<string, unknown>;
-    };
-    expect(patch.update()).toEqual({
+    const patch = patchSessionEntry.mock.calls[0]![0];
+    expect(patch.update(sessionEntry({}), {})).toEqual({
       providerOverride: undefined,
       modelOverride: undefined,
       modelOverrideSource: undefined,
@@ -709,10 +715,8 @@ describe("Control UI operations", () => {
 
     expect(applied.sessionSelectionResets).toBe(1);
     expect(applied.resetSessionKeys).toEqual(["agent:main:runtime-only"]);
-    const patch = patchSessionEntry.mock.calls[0][0] as {
-      update: () => Record<string, unknown>;
-    };
-    expect(patch.update()).toMatchObject({
+    const patch = patchSessionEntry.mock.calls[0]![0];
+    expect(patch.update(sessionEntry({}), {})).toMatchObject({
       model: undefined,
       modelProvider: undefined,
       contextTokens: undefined,
@@ -921,10 +925,8 @@ describe("Control UI operations", () => {
     });
 
     expect(applied.sessionSelectionResets).toBe(1);
-    const patch = sessionStore.patchSessionEntry.mock.calls[0][0] as {
-      update: () => Record<string, unknown>;
-    };
-    expect(patch.update()).toEqual({
+    const patch = sessionStore.patchSessionEntry.mock.calls[0]![0];
+    expect(patch.update(sessionEntry({}), {})).toEqual({
       providerOverride: undefined,
       modelOverride: undefined,
       modelOverrideSource: undefined,
@@ -950,22 +952,24 @@ describe("Control UI operations", () => {
         { openrouter: { filter: { includeRegex: "^openai/" } } },
       ),
     });
-    const listSessionEntries = vi.fn(() => [
+    const listSessionEntries = vi.fn(async () => [
       {
         sessionKey: "agent:main:dashboard:race",
-        entry: {
+        entry: sessionEntry({
           providerOverride: "openrouter",
           modelOverride: "stale/model",
           modelSelectionLocked: false,
-        },
+        }),
       },
     ]);
     const getSessionEntryAsync = vi.fn(async () => ({
-      providerOverride: "openrouter",
-      modelOverride: "stale/model",
-      modelSelectionLocked: true,
+      ...sessionEntry({
+        providerOverride: "openrouter",
+        modelOverride: "stale/model",
+        modelSelectionLocked: true,
+      }),
     }));
-    const patchSessionEntry = vi.fn(async () => ({}));
+    const patchSessionEntry = vi.fn(async () => sessionEntry({}));
     const operations = createModelFetchOperations({
       api,
       fetchModels: vi.fn(async () => [kept]),
