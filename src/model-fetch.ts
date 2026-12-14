@@ -7,6 +7,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk/core";
 import { listConfiguredAgentEntries, type AgentConfigEntryLike } from "./agent-config.js";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
+import { resolveProviderStrategy } from "./provider-strategy.js";
 import {
   modelFetchConfigSchema,
   modelFetchFilterSchema,
@@ -71,15 +72,6 @@ type ConfigLike = {
   };
   models?: {
     providers?: Record<string, ProviderLike | undefined>;
-  };
-  plugins?: {
-    entries?: Record<
-      string,
-      | {
-          config?: unknown;
-        }
-      | undefined
-    >;
   };
 };
 
@@ -328,60 +320,6 @@ function agentIdForReferencePath(
       : undefined;
   }
   return undefined;
-}
-
-function parseFilter(value: unknown): ModelFilterConfig {
-  if (!isRecord(value)) return {};
-  const filter = value.filter;
-  if (!isRecord(filter)) return {};
-
-  const manualIds = Array.isArray(filter.manualIds)
-    ? filter.manualIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-    : undefined;
-
-  return {
-    includeRegex: typeof filter.includeRegex === "string" ? filter.includeRegex : undefined,
-    excludeRegex: typeof filter.excludeRegex === "string" ? filter.excludeRegex : undefined,
-    manualIds,
-    replace: typeof filter.replace === "boolean" ? filter.replace : undefined,
-  };
-}
-
-function parseTargetAgents(value: unknown): string[] {
-  if (!isRecord(value)) return [];
-  return normalizeTargetAgentIds(value.targetAgents);
-}
-
-export function resolveProviderFilter(
-  providerId: string,
-  runtimeConfig: unknown,
-  factoryConfig: ModelFetchConfig | undefined,
-): ModelFilterConfig {
-  const cfg = runtimeConfig as ConfigLike | undefined;
-  const runtimeEntry = cfg?.plugins?.entries?.["model-fetch"];
-  const runtimePluginConfig = isRecord(runtimeEntry) ? runtimeEntry.config : undefined;
-  const source =
-    isRecord(runtimePluginConfig) && isRecord(runtimePluginConfig.providers)
-      ? runtimePluginConfig.providers
-      : factoryConfig?.providers;
-  const providerEntry = isRecord(source) ? source[providerId] : undefined;
-  return parseFilter(providerEntry);
-}
-
-export function resolveProviderTargetAgents(
-  providerId: string,
-  runtimeConfig: unknown,
-  factoryConfig: ModelFetchConfig | undefined,
-): string[] {
-  const cfg = runtimeConfig as ConfigLike | undefined;
-  const runtimeEntry = cfg?.plugins?.entries?.["model-fetch"];
-  const runtimePluginConfig = isRecord(runtimeEntry) ? runtimeEntry.config : undefined;
-  const source =
-    isRecord(runtimePluginConfig) && isRecord(runtimePluginConfig.providers)
-      ? runtimePluginConfig.providers
-      : factoryConfig?.providers;
-  const providerEntry = isRecord(source) ? source[providerId] : undefined;
-  return parseTargetAgents(providerEntry);
 }
 
 export function selectFetchedModels(

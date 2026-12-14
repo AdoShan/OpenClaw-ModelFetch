@@ -9,7 +9,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
 - [x] Consolidate Agent target normalization after confirming identical filtering, trim, deduplication and order semantics across config, operations and UI.
-- [ ] Audit filter/config precedence in `model-fetch.ts` and operation setup against the runtime's authored-versus-effective config contract.
+- [x] Centralize saved filter and target-Agent source precedence and enforce runtime-map/factory fallback semantics with tests.
 - [x] Establish the package release version as authoritative and enforce version equality with `openclaw.plugin.json`.
 
 ## Medium Priority

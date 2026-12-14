@@ -8,6 +8,7 @@ import type {
 import { listConfiguredAgentEntries } from "./agent-config.js";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { modelFetchContract } from "./contract.js";
+import { resolveProviderStrategy } from "./provider-strategy.js";
 import {
   applyModelReferenceProtection,
   collectCaseVariantRelations,
@@ -17,8 +18,6 @@ import {
   mergeModels,
   resolveDefaultModelRef,
   resolveApiKey,
-  resolveProviderFilter,
-  resolveProviderTargetAgents,
   selectFetchedModels,
   syncAgentModelEntries,
   syncConfiguredModelPolicyAllow,
@@ -311,11 +310,11 @@ export function createModelFetchOperations({
   }
 
   function savedFilter(providerId: string, config = currentConfig()): ModelFilterConfig {
-    return normalizeFilter(resolveProviderFilter(providerId, config, factoryConfig));
+    return normalizeFilter(resolveProviderStrategy(providerId, config, factoryConfig).filter);
   }
 
   function savedTargetAgents(providerId: string, config = currentConfig()): string[] {
-    return normalizeTargetAgentIds(resolveProviderTargetAgents(providerId, config, factoryConfig));
+    return resolveProviderStrategy(providerId, config, factoryConfig).targetAgents;
   }
 
   /**
@@ -588,7 +587,7 @@ export function createModelFetchOperations({
           throw new Error("Provider 配置在确认后发生变化，已取消写入。请重新预览。");
         }
         const currentFilter = normalizeFilter(
-          resolveProviderFilter(provider, config, factoryConfig),
+          resolveProviderStrategy(provider, config, factoryConfig).filter,
         );
         if (JSON.stringify(currentFilter) !== JSON.stringify(computed.filter)) {
           throw new Error("Provider 筛选策略在确认后发生变化，已取消写入。请重新预览。");

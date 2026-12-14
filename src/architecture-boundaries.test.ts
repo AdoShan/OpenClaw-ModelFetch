@@ -115,4 +115,14 @@ describe("architecture boundaries", () => {
     }
     expect(hasLocalFunction("model-fetch.ts", "listConfiguredAgentEntries")).toBe(false);
   });
+
+  it("resolves provider filter and Agent strategy from one config source", () => {
+    for (const file of ["agent-tool.ts", "operations.ts"]) {
+      expect(importsName(file, "./provider-strategy.js", "resolveProviderStrategy")).toBe(true);
+      expect(hasLocalFunction(file, "resolveProviderFilter")).toBe(false);
+      expect(hasLocalFunction(file, "resolveProviderTargetAgents")).toBe(false);
+    }
+    expect(hasLocalFunction("model-fetch.ts", "resolveProviderFilter")).toBe(false);
+    expect(hasLocalFunction("model-fetch.ts", "resolveProviderTargetAgents")).toBe(false);
+  });
 });

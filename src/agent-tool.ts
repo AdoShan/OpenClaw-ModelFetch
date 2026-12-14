@@ -13,10 +13,9 @@ import {
   MODEL_FETCH_TOOL_NAME,
   resolveApiKey,
   resolveEffectiveFilter,
-  resolveProviderFilter,
-  resolveProviderTargetAgents,
   selectFetchedModels,
 } from "./model-fetch.js";
+import { resolveProviderStrategy } from "./provider-strategy.js";
 import { mutateConfigFileWithRetry, replaceProviderModels } from "./model-replacement.js";
 import {
   createModelFetchSessionCleanup,
@@ -66,8 +65,8 @@ export async function runModelFetch({
 
   const config = currentConfig(api, toolContext);
   const provider = getProvider(config, providerId);
-  const persistedFilter = resolveProviderFilter(providerId, config, factoryConfig);
-  const effectiveFilter = resolveEffectiveFilter(persistedFilter, params);
+  const strategy = resolveProviderStrategy(providerId, config, factoryConfig);
+  const effectiveFilter = resolveEffectiveFilter(strategy.filter, params);
   const apiKey = await resolveApiKey(api, providerId, provider, config);
   const fetched = await fetchModels({
     providerId,
@@ -100,7 +99,7 @@ export async function runModelFetch({
           provider,
           existingModels: existing,
           mergedModels: merge.models,
-          targetAgents: resolveProviderTargetAgents(providerId, draft, factoryConfig),
+          targetAgents: resolveProviderStrategy(providerId, draft, factoryConfig).targetAgents,
         });
         const originalIds = new Set(existing.map((model) => model.id));
         added = replacement.finalModels.filter((model) => !originalIds.has(model.id)).length;

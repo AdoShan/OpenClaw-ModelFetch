@@ -11,7 +11,6 @@ import {
   migrateModelRefEntries,
   resolveDefaultModelRef,
   resolveEffectiveFilter,
-  resolveProviderFilter,
   rewriteModelReferences,
   syncAgentModelEntries,
   selectFetchedModels,
@@ -75,29 +74,7 @@ describe("filtering", () => {
     expect(selected.map((row) => row.id)).toEqual(["qwen3:latest"]);
   });
 
-  it("uses independent provider filters and temporary overrides", () => {
-    const config = {
-      plugins: {
-        entries: {
-          "model-fetch": {
-            config: {
-              providers: {
-                openrouter: { filter: { includeRegex: "openai/" } },
-                ollama: { filter: { manualIds: ["qwen3:latest"] } },
-              },
-            },
-          },
-        },
-      },
-    };
-    expect(resolveProviderFilter("openrouter", config, undefined).includeRegex).toBe("openai/");
-    expect(resolveProviderFilter("ollama", config, undefined).manualIds).toEqual(["qwen3:latest"]);
-    expect(resolveProviderFilter("missing", config, undefined)).toEqual({});
-
-    const factoryConfig: ModelFetchConfig = {
-      providers: { fallback: { filter: { replace: true } } },
-    };
-    expect(resolveProviderFilter("fallback", undefined, factoryConfig).replace).toBe(true);
+  it("applies temporary overrides to persisted filters", () => {
     expect(
       resolveEffectiveFilter(
         { includeRegex: "all/" },
