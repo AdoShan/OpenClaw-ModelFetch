@@ -5,6 +5,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 ## High Priority
 
 - [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code.
+- [x] Extract the shared authored-entry/legacy-list projection to `agent-config.ts` and migrate sync, operation, and session-cleanup callers.
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
 - [x] Consolidate Agent target normalization after confirming identical filtering, trim, deduplication and order semantics across config, operations and UI.

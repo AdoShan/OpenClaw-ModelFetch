@@ -9,6 +9,7 @@ src/index.ts
   -> src/agent-tool.ts
   -> src/operations.ts
        -> src/agent-targets.ts
+       -> src/agent-config.ts
        -> src/contract.ts -> src/schemas.ts
        -> src/agent-tool.ts
        -> src/model-fetch.ts
@@ -16,15 +17,17 @@ src/index.ts
        -> src/session-cleanup.ts
 
 src/agent-tool.ts -> src/model-fetch.ts -> src/agent-targets.ts
+                                       -> src/agent-config.ts
                                        -> src/filter-policy.ts
                  -> src/model-replacement.ts
                  -> src/session-cleanup.ts
 src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
                                        -> src/filter-policy.ts
                                        -> src/contract.ts -> src/schemas.ts
+src/session-cleanup.ts -> src/agent-config.ts
 ```
 
-`model-fetch.ts` is currently a mixed domain/infrastructure module: it owns filter/config behavior, Agent projections and synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
+`agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` still mixes filter/config behavior, Agent synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
 
 ## State Ownership
 
@@ -45,7 +48,7 @@ src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
 | --- | --- | --- |
 | Filter matching and regex validation | `src/filter-policy.ts`; UI/error presentation in `src/settings-view.ts` | The matching policy has one domain implementation; `src/architecture-boundaries.test.ts` enforces its consumers |
 | Target Agent normalization | `src/agent-targets.ts`; config, operation and UI consumers | The normalizer preserves first-seen order, and the architecture test enforces every consumer |
-| Agent list compatibility | `agents.entries` and legacy `agents.list` readers in `src/model-fetch.ts`; consumers in session cleanup/reference traversal | Preserve both while supported by OpenClaw; confirm retirement contract before removal |
+| Agent list compatibility | `agents.entries` and legacy `agents.list` projection in `src/agent-config.ts`; consumers in sync, reference traversal and session cleanup | Preserve both while supported by OpenClaw; confirm retirement contract before removal |
 | Model-reference discovery and rewrite | `src/model-fetch.ts` walker; migration in same module | Keep one authoritative path set; consider extracting a domain module with contract tests |
 | Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |
 | Error localization | Backend Chinese messages in `src/operations.ts` and regex translations in `src/settings-view.ts` | Replace fragile message matching with typed error codes only if operation contract can preserve host-visible messages |
@@ -54,4 +57,4 @@ src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
 
 ## Verification Baseline
 
-At commit `568df5a`, the pre-change worktree passed 131 tests and both TypeScript project checks. `npm run plugin:validate` built the bundle but host validation refused discovery because the installed 2026.10.10 CLI declared plugin API 2026.12.9 required. The isolated worktree uses lockfile-installed dependencies; rerun all available gates after every batch.
+At commit `568df5a`, the pre-change worktree passed 131 tests and both TypeScript project checks. The installed 2026.10.10 CLI reported an API requirement of 2026.12.9 during plugin discovery. `npm run build` compiles the server only. A successful `npm pack --dry-run` lists included files but cannot establish that the hashed UI entry and stylesheet in the manifest exist. Verify those assets after a successful plugin build.

@@ -75,6 +75,17 @@ function hasLocalTypeAlias(file: string, names: readonly string[]): boolean {
   return found;
 }
 
+function hasLocalFunction(file: string, name: string): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (node.type !== "FunctionDeclaration" || node.id === null || typeof node.id !== "object") {
+      return;
+    }
+    found ||= (node.id as AstNode).name === name;
+  });
+  return found;
+}
+
 describe("architecture boundaries", () => {
   it("routes UI and Agent model selection through one filter policy", () => {
     for (const file of ["model-fetch.ts", "settings-view.ts"]) {
@@ -96,5 +107,12 @@ describe("architecture boundaries", () => {
       .toBe(false);
     expect(hasLocalTypeAlias("settings-view.test.ts", ["ApplyPlanWithSessions", "AffectedSession"]))
       .toBe(false);
+  });
+
+  it("keeps Agent config projection in its owning module", () => {
+    for (const file of ["model-fetch.ts", "operations.ts", "session-cleanup.ts"]) {
+      expect(importsName(file, "./agent-config.js", "listConfiguredAgentEntries")).toBe(true);
+    }
+    expect(hasLocalFunction("model-fetch.ts", "listConfiguredAgentEntries")).toBe(false);
   });
 });

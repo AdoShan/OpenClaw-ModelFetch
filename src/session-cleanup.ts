@@ -1,6 +1,6 @@
 import * as sessionStoreRuntime from "openclaw/plugin-sdk/session-store-runtime";
 import type { SessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
-import { listConfiguredAgentEntries } from "./model-fetch.js";
+import { listConfiguredAgentEntries } from "./agent-config.js";
 import type { AffectedSession } from "./schemas.js";
 
 export type SessionSelectionScope = {

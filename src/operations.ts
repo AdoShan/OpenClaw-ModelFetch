@@ -5,6 +5,7 @@ import type {
   PluginJsonValue,
   PluginSessionActionContext,
 } from "openclaw/plugin-sdk/core";
+import { listConfiguredAgentEntries } from "./agent-config.js";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { modelFetchContract } from "./contract.js";
 import {
@@ -13,7 +14,6 @@ import {
   collectModelReferenceUsages,
   fetchProviderModels,
   getProvider,
-  listConfiguredAgentEntries,
   mergeModels,
   resolveDefaultModelRef,
   resolveApiKey,

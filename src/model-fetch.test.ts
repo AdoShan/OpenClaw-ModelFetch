@@ -7,7 +7,6 @@ import {
   collectCaseVariantRelations,
   collectModelReferenceUsages,
   fetchProviderModels,
-  listConfiguredAgentEntries,
   mergeModels,
   migrateModelRefEntries,
   resolveDefaultModelRef,
@@ -126,29 +125,6 @@ describe("filtering", () => {
 });
 
 describe("agent synchronization", () => {
-  it("falls back to the runtime agent list when the authored entry map is empty", () => {
-    const draft = {
-      agents: {
-        entries: {},
-        list: [
-          {
-            id: "main",
-            modelPolicy: {
-              allow: ["proxy/old-model"],
-            },
-          },
-        ],
-      },
-    };
-
-    expect(listConfiguredAgentEntries(draft)).toEqual([
-      {
-        id: "main",
-        entry: draft.agents.list[0],
-      },
-    ]);
-  });
-
   it("supports legacy agent lists and still syncs provider-scoped agents", () => {
     const draft = {
       agents: {
