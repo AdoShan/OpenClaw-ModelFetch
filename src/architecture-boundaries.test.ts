@@ -64,6 +64,17 @@ function hasLegacyAgentNormalizer(file: string): boolean {
   return found;
 }
 
+function hasLocalTypeAlias(file: string, names: readonly string[]): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (node.type !== "TSTypeAliasDeclaration" || node.id === null || typeof node.id !== "object") {
+      return;
+    }
+    found ||= names.includes((node.id as AstNode).name as string);
+  });
+  return found;
+}
+
 describe("architecture boundaries", () => {
   it("routes UI and Agent model selection through one filter policy", () => {
     for (const file of ["model-fetch.ts", "settings-view.ts"]) {
@@ -77,5 +88,13 @@ describe("architecture boundaries", () => {
       expect(importsName(file, "./agent-targets.js", "normalizeTargetAgentIds")).toBe(true);
       expect(hasLegacyAgentNormalizer(file)).toBe(false);
     }
+  });
+
+  it("uses required session DTO fields from the operation schema", () => {
+    expect(importsName("settings-view.ts", "./schemas.js", "AffectedSession")).toBe(true);
+    expect(hasLocalTypeAlias("settings-view.ts", ["ApplyPlanWithSessions", "ApplyOutputWithSessions"]))
+      .toBe(false);
+    expect(hasLocalTypeAlias("settings-view.test.ts", ["ApplyPlanWithSessions", "AffectedSession"]))
+      .toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { modelFetchContract } from "./contract.js";
 import type {
+  AffectedSession,
   ApplyPlan,
   ApplyStrategyOutput,
   AgentSummary,
@@ -36,21 +37,6 @@ type RewriteCandidate = {
  */
 const DEFAULT_MODEL_OPTION = "__default_model__";
 const KEEP_MODEL_OPTION = "__keep_model__";
-
-export type AffectedSession = {
-  sessionKey: string;
-  agentId: string;
-  label: string;
-};
-
-type ApplyPlanWithSessions = ApplyPlan & {
-  affectedSessions?: AffectedSession[];
-};
-
-type ApplyOutputWithSessions = ApplyStrategyOutput & {
-  sessionSelectionResets?: number;
-  resetSessionKeys?: string[];
-};
 
 type DraftState = {
   filter: ModelFilterConfig;
@@ -1454,14 +1440,16 @@ export function mountModelFetchSettings(
     error = "";
     render();
     try {
-      const output: ApplyOutputWithSessions & { protectedModels?: ProtectedModel[] } =
-        await feature.invoke("strategy.apply", {
+      const output: ApplyStrategyOutput = await feature.invoke(
+        "strategy.apply",
+        {
           provider: provider.id,
           fingerprint: plan.fingerprint,
           expectedRemovals: plan.removedIds,
           referenceRewrites: buildReferenceRewrites(provider, plan),
           targetAgents: draft.targetAgents,
-        }, {
+        },
+        {
           sessionKey: context.host.sessions.selectedKey || undefined,
         });
       if (disposed || context.signal.aborted) return;
@@ -1469,7 +1457,7 @@ export function mountModelFetchSettings(
         models: output.models,
         fetchedAt: output.fetchedAt,
       });
-      const protectedModels = output.protectedModels ?? [];
+      const protectedModels = output.protectedModels;
       protections.set(provider.id, protectedModels);
       await refreshProviders(false);
       const syncedSuffix =
@@ -1480,7 +1468,7 @@ export function mountModelFetchSettings(
             : "";
       const protectedSuffix =
         protectedModels.length > 0 ? m.protectedCount(protectedModels.length) : "";
-      const resetCount = output.sessionSelectionResets ?? output.resetSessionKeys?.length ?? 0;
+      const resetCount = output.sessionSelectionResets;
       const sessionSuffix = resetCount > 0 ? m.resetSessions(resetCount) : "";
       setNotice(
         m.applyNotice(
@@ -1535,12 +1523,9 @@ export function mountModelFetchSettings(
         fetchedAt: output.plan.fetchedAt,
       });
       pendingPlan = output.plan;
-      const protectedModels = output.plan.protectedModels ?? [];
-      const caseVariants = output.plan.caseVariants ?? [];
-      const affectedSessions =
-        (output.plan as ApplyPlanWithSessions).affectedSessions ??
-        (output as { affectedSessions?: AffectedSession[] }).affectedSessions ??
-        [];
+      const protectedModels = output.plan.protectedModels;
+      const caseVariants = output.plan.caseVariants;
+      const affectedSessions = output.plan.affectedSessions;
       protections.set(provider.id, protectedModels);
       defaultModelRef = output.plan.defaultModelRef;
       rewriteSelections.clear();

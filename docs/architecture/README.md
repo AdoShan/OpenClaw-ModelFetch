@@ -36,7 +36,7 @@ src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
 | Explicit model consumers | OpenClaw config fields across tools, agents, hooks, channels and TTS | Protects or rewrites references through the model-reference walker |
 | Session model selection and lock | OpenClaw session store | Discovers affected entries and rechecks lock/current selection before patching |
 | Drafts, fetched lists and pending confirmation | Control UI view instance | Keeps these transient in memory, scoped by Provider and view lifecycle |
-| Operation input/output shapes | `src/schemas.ts` | Derives TypeScript types from the runtime schemas used by `src/contract.ts` |
+| Operation input/output shapes | `src/schemas.ts` | Derives TypeScript types from runtime schemas in `src/contract.ts`; UI uses those required DTO types without local compatibility shadows |
 | Plugin package/build metadata | `package.json`, `openclaw.plugin.json`, OpenClaw build | Currently spans package, manifest and generated build output; keep version and UI entry synchronized |
 
 ## Baseline Findings

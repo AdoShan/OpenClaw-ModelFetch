@@ -17,7 +17,8 @@ Reduce architectural entropy through isolated, behavior-preserving batches. Keep
 | --- | --- | --- | --- |
 | 0 | Capture architecture/state map, dependency map and baseline | 131 tests and both TS checks passed. Plugin validator blocked by installed OpenClaw 2026.10.10 rejecting API requirement 2026.12.9. | N/A |
 | 1 | Consolidate UI and Agent model selection in `filter-policy.ts`; remove duplicate validation in plan computation; enforce policy ownership with AST test | 135/135 tests, both TS checks, build, offline `npm ci`, and npm pack dry-run passed. Plugin build is blocked by the installed OpenClaw host/API mismatch documented above. | `eb084f8c` |
-| 2 | Consolidate target-Agent ID validation, trimming and deduplication in `agent-targets.ts`; enforce all consumer imports with AST test | 138/138 tests, both TS checks, build, and npm pack dry-run passed. | Commit below |
+| 2 | Consolidate target-Agent ID validation, trimming and deduplication in `agent-targets.ts`; enforce all consumer imports with AST test | 138/138 tests, both TS checks, build, and npm pack dry-run passed. | `5790944e` |
+| 3 | Remove optional UI DTO overlays and obsolete response-shape fallbacks; use `AffectedSession` from `schemas.ts` | 139/139 tests, both TS checks, build, and npm pack dry-run passed. `settings-view.test.ts` also passes a focused strict TypeScript check. | Commit below |
 
 ## Decision Queue
 

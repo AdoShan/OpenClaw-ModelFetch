@@ -7,22 +7,14 @@ import {
   mountModelFetchSettings,
 } from "./settings-view.js";
 import type {
+  AffectedSession,
   ApplyPlan,
+  ApplyStrategyOutput,
   FetchModelsOutput,
   ListProvidersOutput,
   ModelView,
   PreviewApplyOutput,
 } from "./schemas.js";
-
-type AffectedSession = {
-  sessionKey: string;
-  agentId: string;
-  label: string;
-};
-
-type ApplyPlanWithSessions = ApplyPlan & {
-  affectedSessions?: AffectedSession[];
-};
 
 const analyzeModelFilter: typeof analyzeModelFilterDefault = (models, filter) =>
   analyzeModelFilterDefault(models, filter, "zh");
@@ -80,7 +72,7 @@ function fetchOutput(provider = "openrouter"): FetchModelsOutput {
   };
 }
 
-function applyPlan(overrides: Partial<ApplyPlanWithSessions> = {}): ApplyPlanWithSessions {
+function applyPlan(overrides: Partial<ApplyPlan> = {}): ApplyPlan {
   return {
     fingerprint: "a".repeat(64),
     fetchedAt: "2026-10-21T06:00:00.000Z",
@@ -92,6 +84,28 @@ function applyPlan(overrides: Partial<ApplyPlanWithSessions> = {}): ApplyPlanWit
     selectedIds: openRouterModels.map((model) => model.id),
     unchangedCount: 1,
     affectedSessions: [],
+    ...overrides,
+  };
+}
+
+function applyOutput(overrides: Partial<ApplyStrategyOutput> = {}): ApplyStrategyOutput {
+  return {
+    provider: "openrouter",
+    persisted: true,
+    configPath: "/tmp/openclaw.json",
+    fetchedAt: "2026-10-21T06:00:00.000Z",
+    fetchedCount: 3,
+    added: 1,
+    unchanged: 1,
+    removed: 1,
+    selectedIds: openRouterModels.map((model) => model.id),
+    protectedModels: [],
+    rewrittenReferences: [],
+    targetAgents: ["main"],
+    syncedAgents: ["main"],
+    sessionSelectionResets: 0,
+    resetSessionKeys: [],
+    models: openRouterModels,
     ...overrides,
   };
 }
@@ -116,22 +130,7 @@ function createHarness(locale = "zh-CN") {
     };
     return preview;
   });
-  handlers.set("strategy.apply", async () => ({
-    provider: "openrouter",
-    persisted: true,
-    configPath: "/tmp/openclaw.json",
-    fetchedAt: "2026-10-21T06:00:00.000Z",
-    fetchedCount: 3,
-    added: 1,
-    unchanged: 1,
-    removed: 1,
-    selectedIds: openRouterModels.map((model) => model.id),
-    targetAgents: ["main"],
-    syncedAgents: ["main"],
-    sessionSelectionResets: 0,
-    resetSessionKeys: [],
-    models: openRouterModels,
-  }));
+  handlers.set("strategy.apply", async () => applyOutput());
 
   const host = {
     apiVersion: 1,
@@ -983,21 +982,9 @@ describe("Model Fetch settings view", () => {
 
   it("reports how many sessions fell back to the default model", async () => {
     const harness = createHarness();
-    harness.handlers.set("strategy.apply", async () => ({
-      provider: "openrouter",
-      persisted: true,
-      configPath: "/tmp/openclaw.json",
-      fetchedAt: "2026-10-21T06:00:00.000Z",
-      fetchedCount: 3,
-      added: 1,
-      unchanged: 1,
-      removed: 1,
-      selectedIds: openRouterModels.map((model) => model.id),
-      targetAgents: ["main"],
-      syncedAgents: ["main"],
+    harness.handlers.set("strategy.apply", async () => applyOutput({
       sessionSelectionResets: 1,
       resetSessionKeys: ["agent:main:browser"],
-      models: openRouterModels,
     }));
     await mountReady(harness);
     harness.container
@@ -1049,25 +1036,13 @@ describe("Model Fetch settings view", () => {
 
   it("reports the session fallback count for multiple sessions", async () => {
     const harness = createHarness();
-    harness.handlers.set("strategy.apply", async () => ({
-      provider: "openrouter",
-      persisted: true,
-      configPath: "/tmp/openclaw.json",
-      fetchedAt: "2026-10-21T06:00:00.000Z",
-      fetchedCount: 3,
-      added: 1,
-      unchanged: 1,
-      removed: 1,
-      selectedIds: openRouterModels.map((model) => model.id),
-      targetAgents: ["main"],
-      syncedAgents: ["main"],
+    harness.handlers.set("strategy.apply", async () => applyOutput({
       sessionSelectionResets: 3,
       resetSessionKeys: [
         "agent:main:browser",
         "agent:main:cli",
         "agent:worker:cli",
       ],
-      models: openRouterModels,
     }));
     await mountReady(harness);
     harness.container
