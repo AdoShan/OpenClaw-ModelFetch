@@ -272,6 +272,21 @@ describe("architecture boundaries", () => {
     }
   });
 
+  it("keeps protected-reference review decisions in their UI-domain module", () => {
+    for (const name of [
+      "buildReferenceRewrites",
+      "buildRewriteCandidates",
+      "defaultRewriteChoice",
+    ]) {
+      expect(importsName("settings-view.ts", "./reference-review.js", name)).toBe(true);
+      expect(hasLocalFunction("settings-view.ts", name)).toBe(false);
+      expect(hasLocalFunction("reference-review.ts", name)).toBe(true);
+    }
+    expect(hasLocalFunction("reference-review.ts", "caseVariantChoice")).toBe(true);
+    expect(hasLocalFunction("settings-view.ts", "caseVariantChoice")).toBe(false);
+    expect((productionModuleGraph().get("reference-review.ts") ?? [])).toEqual(["schemas.ts"]);
+  });
+
   it("resolves provider filter and Agent strategy from one config source", () => {
     for (const file of ["agent-tool.ts", "operations.ts"]) {
       expect(importsName(file, "./provider-strategy.js", "resolveProviderStrategy")).toBe(true);

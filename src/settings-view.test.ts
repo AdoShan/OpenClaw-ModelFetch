@@ -700,6 +700,74 @@ describe("Model Fetch settings view", () => {
     expect(options.find((option) => option.text === "保留该模型")?.selected).toBe(false);
   });
 
+  it.each([undefined, "other/default", "openrouter/unselected/model"])(
+    "keeps a protected model when default target %s is not a surviving candidate",
+    async (defaultModelRef) => {
+      const harness = createHarness();
+      harness.handlers.set("strategy.preview", async (): Promise<PreviewApplyOutput> => ({
+        provider: "openrouter",
+        plan: applyPlan({
+          removedIds: [],
+          protectedModels: [{
+            modelId: "stale/model",
+            ref: "openrouter/stale/model",
+            references: ["agents.defaults.utilityModel"],
+          }],
+          defaultModelRef,
+        }),
+        models: openRouterModels,
+      }));
+      await mountReady(harness);
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+        .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+      const dialog = harness.container.querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')!;
+      await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
+      const select = harness.container.querySelector<HTMLSelectElement>(".mf-reference-select")!;
+      expect([...select.options].find((option) => option.textContent === "默认模型")?.disabled)
+        .toBe(true);
+      expect([...select.options].find((option) => option.selected)?.textContent).toBe("保留该模型");
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
+        .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+      await vi.waitFor(() => {
+        const apply = harness.requests.find((request) => request.actionId === "strategy.apply");
+        expect(apply).toBeDefined();
+        expect((apply!.payload as { referenceRewrites: unknown }).referenceRewrites).toEqual([]);
+      });
+    },
+  );
+
+  it("offers only unique surviving preview models as rewrite targets", async () => {
+    const harness = createHarness();
+    harness.handlers.set("strategy.preview", async (): Promise<PreviewApplyOutput> => ({
+      provider: "openrouter",
+      plan: applyPlan({
+        removedIds: ["stale/model"],
+        selectedIds: ["new/model"],
+        protectedModels: [{
+          modelId: "protected/model",
+          ref: "openrouter/protected/model",
+          references: ["hooks.gmail.model"],
+        }],
+      }),
+      models: [
+        { id: "stale/model", name: "Removed" },
+        { id: "unselected/model", name: "Unselected" },
+        { id: "new/model", name: "New" },
+        { id: "protected/model", name: "Protected" },
+        { id: "new/model", name: "Duplicate" },
+      ],
+    }));
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    const dialog = harness.container.querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')!;
+    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
+    const select = harness.container.querySelector<HTMLSelectElement>(".mf-reference-select")!;
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      "默认模型", "new/model", "protected/model", "保留该模型",
+    ]);
+  });
+
   it("defaults a protected model to its surviving case variant and submits it", async () => {
     const harness = createHarness();
     harness.handlers.set("strategy.preview", async () => {

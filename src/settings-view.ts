@@ -3,6 +3,14 @@ import type { ControlUiView, ControlUiViewContext } from "openclaw/plugin-sdk/co
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { modelFetchContract } from "./contract.js";
+import {
+  buildReferenceRewrites,
+  buildRewriteCandidates,
+  DEFAULT_MODEL_OPTION,
+  defaultRewriteChoice,
+  KEEP_MODEL_OPTION,
+  type RewriteCandidate,
+} from "./reference-review.js";
 import type {
   AffectedSession,
   ApplyPlan,
@@ -15,7 +23,6 @@ import type {
   PreviewApplyOutput,
   ProviderSummary,
   ProtectedModel,
-  ReferenceRewrite,
 } from "./schemas.js";
 
 type ModelRow = ModelView & {
@@ -25,19 +32,6 @@ type ModelRow = ModelView & {
 /**
  * A model that a protected model's references can be rewritten to.
  */
-type RewriteCandidate = {
-  ref: string;
-  label: string;
-};
-
-/**
- * Sentinel for the "default model" choice in the rewrite dropdown. The real
- * target is resolved when the plan is applied, because the default model can
- * change between preview and apply.
- */
-const DEFAULT_MODEL_OPTION = "__default_model__";
-const KEEP_MODEL_OPTION = "__keep_model__";
-
 type DraftState = {
   filter: ModelFilterConfig;
   targetAgents: string[];
@@ -1233,117 +1227,6 @@ export function mountModelFetchSettings(
     }
   }
 
-  /**
-   * The models a protected model's references can be rewritten to.
-   *
-   * Only models that survive the replacement are offered, because pointing a
-   * reference at a model that is itself removed would leave a dangling
-   * reference behind.
-   */
-  function rewriteCandidates(_modelId: string): RewriteCandidate[] {
-    return rewriteCandidatesByProvider;
-  }
-
-  /**
-   * Builds the rewrite targets from the models that stay in the provider after
-   * the replacement.
-   *
-   * The list comes from the preview result rather than the current config,
-   * because the replacement also adds the models the remote list newly
-   * offers. Pointing a reference at a model that is not in the final list
-   * would leave a dangling reference behind.
-   */
-  function buildRewriteCandidates(
-    providerId: string,
-    plan: ApplyPlan,
-    models: readonly ModelView[],
-  ): RewriteCandidate[] {
-    const removed = new Set(plan.removedIds);
-    const surviving = new Set(plan.selectedIds);
-    const protectedIds = new Set(plan.protectedModels.map((entry) => entry.modelId));
-
-    const candidates: RewriteCandidate[] = [];
-    const seen = new Set<string>();
-    for (const model of models) {
-      if (removed.has(model.id)) continue;
-      if (!surviving.has(model.id) && !protectedIds.has(model.id)) continue;
-      if (seen.has(model.id)) continue;
-      seen.add(model.id);
-      candidates.push({
-        ref: `${providerId}/${model.id}`,
-        label: model.id,
-      });
-    }
-    return candidates;
-  }
-
-  /**
-   * The surviving spelling of the same model, when the provider list holds the
-   * id under a different letter case.
-   *
-   * Such a pair is one remote model under two spellings, so pointing the
-   * reference at the surviving spelling keeps it working while the stale
-   * spelling is retired. That is the natural default, and it is why the
-   * dropdown does not fall back to the agent default model for these rows.
-   */
-  function caseVariantChoice(entry: ProtectedModel): string | undefined {
-    const lowerId = entry.modelId.toLowerCase();
-    return rewriteCandidates(entry.modelId).find(
-      (candidate) =>
-        candidate.ref !== entry.ref && candidate.label.toLowerCase() === lowerId,
-    )?.ref;
-  }
-
-  function defaultRewriteChoice(entry: ProtectedModel): string {
-    const variant = caseVariantChoice(entry);
-    if (variant) return variant;
-    return defaultModelRef &&
-      rewriteCandidates(entry.modelId).some(
-        (candidate) => candidate.ref === defaultModelRef,
-      )
-      ? DEFAULT_MODEL_OPTION
-      : KEEP_MODEL_OPTION;
-  }
-
-  /**
-   * Translates the dropdown choices into the rewrite instructions sent with
-   * the apply call.
-   *
-   * A case variant is rewritten to its surviving spelling. Otherwise the
-   * agent default is used when it is a valid target; the model is kept when
-   * no safe default exists. "Keep this model" always leaves everything
-   * untouched. The default model is resolved here so the backend receives a
-   * concrete reference.
-   */
-  function buildReferenceRewrites(
-    provider: ProviderSummary,
-    plan: ApplyPlan,
-  ): ReferenceRewrite[] {
-    const rewrites: ReferenceRewrite[] = [];
-    for (const entry of plan.protectedModels) {
-      const choice = rewriteSelections.get(entry.modelId) ?? defaultRewriteChoice(entry);
-      if (choice === KEEP_MODEL_OPTION) continue;
-
-      if (choice === DEFAULT_MODEL_OPTION) {
-        if (!defaultModelRef) continue;
-        rewrites.push({
-          protectedModelId: entry.modelId,
-          targetRef: defaultModelRef,
-          useDefaultModel: true,
-        });
-        continue;
-      }
-
-      if (!choice) continue;
-      rewrites.push({
-        protectedModelId: entry.modelId,
-        targetRef: choice,
-        useDefaultModel: false,
-      });
-    }
-    return rewrites;
-  }
-
   function renderDeleteReferences(entries: ProtectedModel[]) {
     refs.deleteRefs.replaceChildren();
     refs.deleteRefs.hidden = entries.length === 0;
@@ -1376,12 +1259,12 @@ export function mountModelFetchSettings(
       defaultOption.textContent = m.referenceRewriteDefault;
       defaultOption.disabled =
         !defaultModelRef ||
-        !rewriteCandidates(entry.modelId).some(
+        !rewriteCandidatesByProvider.some(
           (candidate) => candidate.ref === defaultModelRef,
         );
       select.append(defaultOption);
 
-      for (const candidate of rewriteCandidates(entry.modelId)) {
+      for (const candidate of rewriteCandidatesByProvider) {
         const option = document.createElement("option");
         option.value = candidate.ref;
         option.textContent = candidate.label;
@@ -1397,7 +1280,11 @@ export function mountModelFetchSettings(
       // the protected model selected so applying cannot create a dangling
       // reference by accident.
       const chosen = rewriteSelections.get(entry.modelId);
-      const selectedValue = chosen ?? defaultRewriteChoice(entry);
+      const selectedValue = chosen ?? defaultRewriteChoice(
+        entry,
+        rewriteCandidatesByProvider,
+        defaultModelRef,
+      );
       for (const option of select.options) {
         if (option.value === selectedValue) option.selected = true;
       }
@@ -1446,7 +1333,12 @@ export function mountModelFetchSettings(
           provider: provider.id,
           fingerprint: plan.fingerprint,
           expectedRemovals: plan.removedIds,
-          referenceRewrites: buildReferenceRewrites(provider, plan),
+          referenceRewrites: buildReferenceRewrites(
+            plan.protectedModels,
+            rewriteSelections,
+            rewriteCandidatesByProvider,
+            defaultModelRef,
+          ),
           targetAgents: draft.targetAgents,
         },
         {
