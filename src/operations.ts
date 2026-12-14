@@ -365,8 +365,6 @@ export function createModelFetchOperations({
   async function computePlan(providerId: string): Promise<ComputedPlan> {
     const { provider, fetched, fetchedAt, config } = await fetchModelsForProvider(providerId);
     const filter = savedFilter(providerId, config);
-    selectFetchedModels(fetched, filter);
-
     const existing = provider.models ?? [];
     const selected = selectFetchedModels(fetched, filter);
     const merge = mergeModels({ existing, selected, filter });

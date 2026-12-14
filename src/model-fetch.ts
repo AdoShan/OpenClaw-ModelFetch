@@ -4,6 +4,7 @@ import {
 } from "openclaw/plugin-sdk/ssrf-runtime";
 import { readResponseWithLimit } from "openclaw/plugin-sdk/media-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/core";
+import { evaluateModelFilter } from "./filter-policy.js";
 import {
   modelFetchConfigSchema,
   modelFetchFilterSchema,
@@ -429,41 +430,18 @@ export function resolveProviderTargetAgents(
   return parseTargetAgents(providerEntry);
 }
 
-function compileRegex(pattern: string | undefined, field: string): RegExp | undefined {
-  if (pattern === undefined || pattern === "") return undefined;
-  try {
-    return new RegExp(pattern);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid ${field} regex "${pattern}": ${message}`);
-  }
-}
-
 export function selectFetchedModels(
   models: ModelDefinitionLike[],
   filter: ModelFilterConfig,
 ): ModelDefinitionLike[] {
-  const include = compileRegex(filter.includeRegex, "includeRegex");
-  const exclude = compileRegex(filter.excludeRegex, "excludeRegex");
-  const manualIds = new Set((filter.manualIds ?? []).map((id) => id.trim()).filter(Boolean));
-  const seen = new Set<string>();
-  const selected: ModelDefinitionLike[] = [];
-
-  for (const model of models) {
-    const id = model.id.trim();
-    if (!id || seen.has(id)) continue;
-    const isManual = manualIds.has(id);
-    const matchesInclude = include ? include.test(id) : true;
-    const matchesExclude = exclude ? exclude.test(id) : false;
-    const manualOnlySelection = include === undefined && manualIds.size > 0;
-    if (manualOnlySelection ? !isManual : ((!matchesInclude || matchesExclude) && !isManual)) {
-      continue;
-    }
-    seen.add(id);
-    selected.push(model);
+  const evaluation = evaluateModelFilter(models, filter);
+  if (evaluation.error) {
+    const pattern = filter[evaluation.error.field];
+    throw new Error(
+      `Invalid ${evaluation.error.field} regex "${pattern}": ${evaluation.error.message}`,
+    );
   }
-
-  return selected;
+  return evaluation.selected;
 }
 
 export function resolveEffectiveFilter(

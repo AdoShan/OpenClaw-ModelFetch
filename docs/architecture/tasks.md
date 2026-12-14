@@ -1,0 +1,25 @@
+# Architecture Optimization Pool
+
+Priorities are initial hypotheses from the baseline scan and must be revalidated before implementation.
+
+## High Priority
+
+- [ ] Audit `model-fetch.ts` responsibilities and reference walker ownership; propose extraction boundaries from real import/call graphs before moving code.
+- [ ] Make preview/apply DTO fields required end to end; remove UI compatibility fallbacks only after confirming the feature-contract transport contract and supported host versions.
+- [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
+- [ ] Audit Agent target normalization and filter/config precedence in `model-fetch.ts`, `operations.ts`, and `settings-view.ts`; consolidate only equivalent rules.
+- [ ] Establish canonical package/plugin metadata authority and CI checks for `package.json` versus `openclaw.plugin.json` drift.
+
+## Medium Priority
+
+- [ ] Add enforceable module dependency direction checks for domain, runtime adapters, operation orchestration and Control UI.
+- [ ] Re-check `agents.entries` versus legacy `agents.list` compatibility against the installed and minimum supported OpenClaw versions before keeping or retiring either path.
+- [ ] Assess localization message ownership and reduce large settings-view state/render/action coupling without introducing forwarding layers.
+- [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics.
+- [ ] Inventory plugin manifest/package/build version repetition and generate only when a single authoritative source can be verified.
+
+## Tooling and Operations
+
+- [ ] Diagnose why `openclaw plugins validate` loaded a host requiring API 2026.12.9 despite `node_modules/openclaw` reporting 2026.10.10; align the validation host and lockfile without masking a real compatibility failure.
+- [ ] Run `npm pack --dry-run`, package file-boundary review, CI workflow review, and npm/release contract review for the next release-sized change.
+- [ ] Record module graph, cycle checks, test ownership and all future architecture invariants in CI as those boundaries are established.

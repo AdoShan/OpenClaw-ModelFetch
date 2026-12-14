@@ -1,5 +1,6 @@
 import { createFeatureClient } from "openclaw/plugin-sdk/feature-contract";
 import type { ControlUiView, ControlUiViewContext } from "openclaw/plugin-sdk/control-ui";
+import { evaluateModelFilter } from "./filter-policy.js";
 import { modelFetchContract } from "./contract.js";
 import type {
   ApplyPlan,
@@ -612,40 +613,17 @@ export function analyzeModelFilter(
   filter: ModelFilterConfig,
   language: InterfaceLanguage = "zh",
 ): ModelFilterAnalysis {
-  let include: RegExp | undefined;
-  let exclude: RegExp | undefined;
-
-  try {
-    include = filter.includeRegex ? new RegExp(filter.includeRegex) : undefined;
-  } catch (error) {
-    return {
-      selected: new Set(),
-      error: messagesFor(language).includeError(messageForError(error)),
-    };
+  const evaluation = evaluateModelFilter(models, filter);
+  if (evaluation.error) {
+    const message = evaluation.error.field === "includeRegex"
+      ? messagesFor(language).includeError(evaluation.error.message)
+      : messagesFor(language).excludeError(evaluation.error.message);
+    return { selected: new Set(), error: message };
   }
-  try {
-    exclude = filter.excludeRegex ? new RegExp(filter.excludeRegex) : undefined;
-  } catch (error) {
-    return {
-      selected: new Set(),
-      error: messagesFor(language).excludeError(messageForError(error)),
-    };
-  }
-
-  const selected = new Set<string>();
-  const whitelist = manualIds(filter);
-  const manualOnly = !filter.includeRegex && whitelist.size > 0;
-  for (const model of models) {
-    const isManual = whitelist.has(model.id);
-    if (manualOnly) {
-      if (isManual) selected.add(model.id);
-      continue;
-    }
-    const included = !include || include.test(model.id);
-    const excluded = exclude ? exclude.test(model.id) : false;
-    if (isManual || (included && !excluded)) selected.add(model.id);
-  }
-  return { selected, error: "" };
+  return {
+    selected: new Set(evaluation.selected.map((model) => model.id)),
+    error: "",
+  };
 }
 
 export function computeModelChanges(

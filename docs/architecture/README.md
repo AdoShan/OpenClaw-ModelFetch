@@ -1,0 +1,56 @@
+# Architecture Map
+
+This map describes the repository at the architecture-governance baseline. Update it with each completed refactoring batch; verify contracts against the current OpenClaw SDK and runtime before changing them.
+
+## Module and Dependency Map
+
+```text
+src/index.ts
+  -> src/agent-tool.ts
+       -> src/filter-policy.ts
+       -> src/model-fetch.ts
+       -> src/model-replacement.ts
+       -> src/session-cleanup.ts
+  -> src/operations.ts
+       -> src/contract.ts -> src/schemas.ts
+       -> src/agent-tool.ts
+       -> src/filter-policy.ts (via model-fetch.ts)
+       -> src/model-fetch.ts
+       -> src/model-replacement.ts
+       -> src/session-cleanup.ts
+
+src/control-ui.ts -> src/settings-view.ts -> src/filter-policy.ts
+                                       -> src/contract.ts -> src/schemas.ts
+```
+
+`model-fetch.ts` is currently a mixed domain/infrastructure module: it owns filter/config behavior, Agent projections and synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
+
+## State Ownership
+
+| State | Authority | Plugin behavior |
+| --- | --- | --- |
+| Provider definitions and configured model lists | OpenClaw `models.providers` config | Reads them; mutates a provider's model list only through final config-draft replacement |
+| Saved filters and target Agents | `plugins.entries.model-fetch.config.providers` | Reads the saved strategy, writes only the selected Provider strategy |
+| Agent defaults, model entries and allowlists | OpenClaw Agent config | Synchronizes provider-scoped model references without claiming ownership of other providers or wildcard rules |
+| Explicit model consumers | OpenClaw config fields across tools, agents, hooks, channels and TTS | Protects or rewrites references through the model-reference walker |
+| Session model selection and lock | OpenClaw session store | Discovers affected entries and rechecks lock/current selection before patching |
+| Drafts, fetched lists and pending confirmation | Control UI view instance | Keeps these transient in memory, scoped by Provider and view lifecycle |
+| Operation input/output shapes | `src/schemas.ts` | Derives TypeScript types from the runtime schemas used by `src/contract.ts` |
+| Plugin package/build metadata | `package.json`, `openclaw.plugin.json`, OpenClaw build | Currently spans package, manifest and generated build output; keep version and UI entry synchronized |
+
+## Baseline Findings
+
+| Concern | Current locations | Governance direction |
+| --- | --- | --- |
+| Filter matching and regex validation | `src/filter-policy.ts`; UI/error presentation in `src/settings-view.ts` | The matching policy has one domain implementation; locale-specific error rendering remains UI-owned |
+| Target Agent normalization | `src/model-fetch.ts`, `src/operations.ts`, `src/settings-view.ts` | Audit and converge only after confirming empty-list and fallback semantics |
+| Agent list compatibility | `agents.entries` and legacy `agents.list` readers in `src/model-fetch.ts`; consumers in session cleanup/reference traversal | Preserve both while supported by OpenClaw; confirm retirement contract before removal |
+| Model-reference discovery and rewrite | `src/model-fetch.ts` walker; migration in same module | Keep one authoritative path set; consider extracting a domain module with contract tests |
+| Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |
+| Error localization | Backend Chinese messages in `src/operations.ts` and regex translations in `src/settings-view.ts` | Replace fragile message matching with typed error codes only if operation contract can preserve host-visible messages |
+| Plugin metadata | `package.json` and `openclaw.plugin.json` | Add drift checks or generation only after establishing which file/package tools treat as authoritative |
+| Build validation | npm scripts and CI; local OpenClaw host is pinned to 2026.10.10 | Record host/API mismatches; do not infer plugin validation success from build success |
+
+## Verification Baseline
+
+At commit `568df5a`, the pre-change worktree passed 131 tests and both TypeScript project checks. `npm run plugin:validate` built the bundle but host validation refused discovery because the installed 2026.10.10 CLI declared plugin API 2026.12.9 required. The isolated worktree uses lockfile-installed dependencies; rerun all available gates after every batch.

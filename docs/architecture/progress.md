@@ -1,0 +1,27 @@
+# Architecture Governance Progress
+
+## Goal
+
+Reduce architectural entropy through isolated, behavior-preserving batches. Keep this objective active across batches; this log records progress, not completion.
+
+## Worktree
+
+- Branch: `codex/architecture-governance`
+- Base: `568df5a` (`dev`, v0.2.11)
+- Checkout: `/Users/adoshan/.codex/worktrees/architecture-governance/OpenClaw-ModelFetch`
+- User worktree at start: clean; no user edits were carried into this branch.
+
+## Batch Log
+
+| Batch | Change | Evidence | Commit |
+| --- | --- | --- | --- |
+| 0 | Capture architecture/state map, dependency map and baseline | 131 tests and both TS checks passed. Plugin validator blocked by installed OpenClaw 2026.10.10 rejecting API requirement 2026.12.9. | N/A |
+| 1 | Consolidate UI and Agent model selection in `filter-policy.ts`; remove duplicate validation in plan computation; enforce policy ownership with AST test | 135/135 tests, both TS checks, build, offline `npm ci`, and npm pack dry-run passed. Plugin build is blocked by the installed OpenClaw host/API mismatch documented above. | Commit below |
+
+## Decision Queue
+
+- None yet. Product decisions, destructive migrations and external API changes stay queued until supported by runtime evidence and an explicit decision.
+
+## Exit Criteria
+
+This file does not declare the overall architecture goal complete. Continue scanning, ranking, implementing, verifying and committing independent high-value governance batches. Only close the goal after repository-wide requirements and production contracts have been audited with evidence.
