@@ -113,6 +113,28 @@ function importsName(file: string, modulePath: string, name: string): boolean {
   return found;
 }
 
+function reExportsName(file: string, modulePath: string, name: string): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (
+      node.type !== "ExportNamedDeclaration" ||
+      node.source === null ||
+      typeof node.source !== "object"
+    ) {
+      return;
+    }
+    const source = node.source as AstNode;
+    const specifiers = Array.isArray(node.specifiers) ? node.specifiers : [];
+    found ||= source.value === modulePath && specifiers.some((specifier) => {
+      if (specifier === null || typeof specifier !== "object") return false;
+      const exported = (specifier as AstNode).exported;
+      return exported !== null && typeof exported === "object" &&
+        (exported as AstNode).name === name;
+    });
+  });
+  return found;
+}
+
 function hasRegExpConstructor(file: string): boolean {
   let found = false;
   visit(sourceAst(file).program, (node) => {
@@ -233,6 +255,20 @@ describe("architecture boundaries", () => {
       "rewriteModelReferences",
     ]) {
       expect(hasLocalFunction("model-fetch.ts", name)).toBe(false);
+    }
+  });
+
+  it("keeps provider row mapping and catalog response parsing in the catalog module", () => {
+    expect(importsName("model-fetch.ts", "./model-catalog.js", "mapFetchedRows")).toBe(true);
+    expect(importsName("model-fetch.ts", "./model-catalog.js", "extractModelCatalogPage"))
+      .toBe(true);
+    for (const name of ["mapFetchedRows", "extractModelCatalogPage", "createDefaultModel"]) {
+      expect(hasLocalFunction("model-fetch.ts", name)).toBe(false);
+    }
+    const catalogDependencies = productionModuleGraph().get("model-catalog.ts") ?? [];
+    expect(catalogDependencies).toEqual([]);
+    for (const name of ["ModelDefinitionLike", "ProviderLike", "createDefaultModel", "mapFetchedRows"]) {
+      expect(reExportsName("model-fetch.ts", "./model-catalog.js", name)).toBe(true);
     }
   });
 

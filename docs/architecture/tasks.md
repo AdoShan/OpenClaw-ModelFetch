@@ -5,6 +5,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 ## High Priority
 
 - [x] Extract the model-reference domain from `model-fetch.ts` after ACE and direct call/reference inspection confirmed a coherent boundary: reference walking, alias resolution, protection, rewriting, migration, case variants and default-model resolution now live in `model-references.ts`.
+- [x] Extract provider page parsing and row normalization into the dependency-free `model-catalog.ts`; retain HTTP, SSRF, response bounds, pagination orchestration and response release in `model-fetch.ts`.
 - [x] Extract the shared authored-entry/legacy-list projection to `agent-config.ts` and migrate sync, operation, and session-cleanup callers.
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.

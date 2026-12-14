@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { evaluateModelFilter } from "./filter-policy.js";
 import { analyzeModelFilter } from "./settings-view.js";
-import { selectFetchedModels, type ModelDefinitionLike } from "./model-fetch.js";
+import { selectFetchedModels } from "./model-fetch.js";
+import type { ModelDefinitionLike } from "./model-catalog.js";
 
 function model(id: string): ModelDefinitionLike {
   return {

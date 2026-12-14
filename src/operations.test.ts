@@ -9,10 +9,7 @@ import {
   createModelFetchOperations,
   registerModelFetchOperations,
 } from "./operations.js";
-import type {
-  ModelDefinitionLike,
-  ProviderLike,
-} from "./model-fetch.js";
+import type { ModelDefinitionLike, ProviderLike } from "./model-catalog.js";
 
 function model(id: string, name = id): ModelDefinitionLike {
   return {

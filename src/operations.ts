@@ -17,11 +17,10 @@ import {
   selectFetchedModels,
   syncAgentModelEntries,
   syncConfiguredModelPolicyAllow,
-  type ModelDefinitionLike,
   type ModelFetchConfig,
   type ModelFilterConfig,
-  type ProviderLike,
 } from "./model-fetch.js";
+import type { ModelDefinitionLike, ProviderLike } from "./model-catalog.js";
 import {
   applyModelReferenceProtection,
   collectCaseVariantRelations,

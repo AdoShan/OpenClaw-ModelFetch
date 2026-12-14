@@ -7,9 +7,8 @@ import {
   getProvider,
   syncAgentModelEntries,
   syncConfiguredModelPolicyAllow,
-  type ModelDefinitionLike,
-  type ProviderLike,
 } from "./model-fetch.js";
+import type { ModelDefinitionLike, ProviderLike } from "./model-catalog.js";
 import {
   applyModelReferenceProtection,
   collectCaseVariantRelations,
