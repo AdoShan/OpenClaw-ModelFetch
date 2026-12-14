@@ -33,14 +33,24 @@ function productionModuleGraph(): Map<string, string[]> {
   const sourceFiles = readdirSync(directory)
     .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".d.ts"));
   const sourceSet = new Set(sourceFiles);
-  return new Map(sourceFiles.map((file) => [
+  return new Map(sourceFiles.sort().map((file) => [
     file,
-    relativeImports(file).flatMap((specifier) => {
+    [...new Set(relativeImports(file).flatMap((specifier) => {
       const target = resolve(directory, specifier.replace(/\.js$/, ".ts"));
       const targetFile = target.slice(directory.length + 1);
       return sourceSet.has(targetFile) ? [targetFile] : [];
-    }),
+    }))].sort(),
   ]));
+}
+
+function renderProductionModuleGraph(graph: Map<string, string[]>): string {
+  return [...graph]
+    .map(([module, dependencies]) =>
+      dependencies.length === 0
+        ? `src/${module}`
+        : [`src/${module}`, ...dependencies.map((dependency) => `  -> src/${dependency}`)].join("\n"),
+    )
+    .join("\n");
 }
 
 function findDependencyCycle(graph: Map<string, string[]>): string[] | undefined {
@@ -204,5 +214,15 @@ describe("architecture boundaries", () => {
       expect((graph.get(uiModule) ?? []).filter((dependency) => serverOnlyModules.has(dependency)))
         .toEqual([]);
     }
+  });
+
+  it("keeps the documented production module graph complete and current", () => {
+    const graph = productionModuleGraph();
+    const documentation = readFileSync(
+      fileURLToPath(new URL("../docs/architecture/README.md", import.meta.url)),
+      "utf8",
+    );
+    const documentedGraph = /```text\n([\s\S]*?)\n```/.exec(documentation)?.[1];
+    expect(documentedGraph).toBe(renderProductionModuleGraph(graph));
   });
 });

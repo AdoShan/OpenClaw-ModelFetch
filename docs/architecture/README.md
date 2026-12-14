@@ -5,28 +5,56 @@ This map describes the current repository after the recorded governance batches.
 ## Module and Dependency Map
 
 ```text
+src/agent-config.ts
+src/agent-targets.ts
+src/agent-tool.ts
+  -> src/model-fetch.ts
+  -> src/model-replacement.ts
+  -> src/provider-strategy.ts
+  -> src/schemas.ts
+  -> src/session-cleanup.ts
+src/contract.ts
+  -> src/schemas.ts
+src/control-ui.ts
+  -> src/settings-view.ts
+src/filter-policy.ts
+  -> src/schemas.ts
 src/index.ts
   -> src/agent-tool.ts
+  -> src/model-fetch.ts
   -> src/operations.ts
-       -> src/agent-targets.ts
-       -> src/agent-config.ts
-       -> src/provider-strategy.ts
-       -> src/contract.ts -> src/schemas.ts
-       -> src/agent-tool.ts
-       -> src/model-fetch.ts
-       -> src/model-replacement.ts
-       -> src/session-cleanup.ts
-
-src/agent-tool.ts -> src/model-fetch.ts -> src/agent-targets.ts
-                                       -> src/agent-config.ts
-                                       -> src/filter-policy.ts
-                 -> src/provider-strategy.ts
-                 -> src/model-replacement.ts
-                 -> src/session-cleanup.ts
-src/control-ui.ts -> src/settings-view.ts -> src/agent-targets.ts
-                                       -> src/filter-policy.ts
-                                       -> src/contract.ts -> src/schemas.ts
-src/session-cleanup.ts -> src/agent-config.ts
+  -> src/schemas.ts
+src/model-fetch.ts
+  -> src/agent-config.ts
+  -> src/agent-targets.ts
+  -> src/filter-policy.ts
+  -> src/provider-strategy.ts
+  -> src/schemas.ts
+src/model-replacement.ts
+  -> src/model-fetch.ts
+  -> src/schemas.ts
+src/operations.ts
+  -> src/agent-config.ts
+  -> src/agent-targets.ts
+  -> src/agent-tool.ts
+  -> src/contract.ts
+  -> src/model-fetch.ts
+  -> src/model-replacement.ts
+  -> src/provider-strategy.ts
+  -> src/schemas.ts
+  -> src/session-cleanup.ts
+src/provider-strategy.ts
+  -> src/agent-targets.ts
+  -> src/schemas.ts
+src/schemas.ts
+src/session-cleanup.ts
+  -> src/agent-config.ts
+  -> src/schemas.ts
+src/settings-view.ts
+  -> src/agent-targets.ts
+  -> src/contract.ts
+  -> src/filter-policy.ts
+  -> src/schemas.ts
 ```
 
 `agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` still mixes filter/config behavior, Agent synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.

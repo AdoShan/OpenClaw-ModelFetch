@@ -15,6 +15,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 ## Medium Priority
 
 - [x] Add AST-enforced production module cycle checks and prevent Control UI modules from importing server writers/orchestration.
+- [x] Derive the complete production import graph from source and enforce exact synchronization with the documented architecture map.
 - [ ] Re-check `agents.entries` versus legacy `agents.list` compatibility against the installed and minimum supported OpenClaw versions before keeping or retiring either path.
 - [ ] Assess localization message ownership and reduce large settings-view state/render/action coupling without introducing forwarding layers.
 - [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics.
