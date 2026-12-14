@@ -1,3 +1,8 @@
+import {
+  MODEL_FETCH_ERROR_CODES,
+  MODEL_FETCH_OPERATION_ERROR_MESSAGES,
+} from "./operation-errors.js";
+
 export type InterfaceLanguage = "zh" | "en";
 
 export type InterfaceMessages = {
@@ -319,36 +324,37 @@ const CHINESE_MESSAGES: InterfaceMessages = {
 export function messagesFor(language: InterfaceLanguage): InterfaceMessages {
   return language === "en" ? ENGLISH_MESSAGES : CHINESE_MESSAGES;
 }
-
 export function interfaceLanguage(locale: string | undefined): InterfaceLanguage {
   return locale?.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-const BACKEND_ERROR_TRANSLATIONS: ReadonlyMap<string, string> = new Map([
-  [
-    "模型列表或筛选策略已变化，请重新预览后再确认应用。",
-    "The model list or filter strategy changed. Preview again before applying.",
-  ],
-  [
-    "待删除模型与确认列表不一致，已取消写入。请重新预览。",
-    "The deletion list no longer matches the confirmed list; the write was canceled. Preview again.",
-  ],
-  [
-    "Provider 配置在确认后发生变化，已取消写入。请重新预览。",
-    "Provider configuration changed after confirmation; the write was canceled. Preview again.",
-  ],
-  [
-    "Provider 筛选策略在确认后发生变化，已取消写入。请重新预览。",
-    "Provider filter strategy changed after confirmation; the write was canceled. Preview again.",
-  ],
-  [
-    "模型引用在确认后发生变化，已取消写入。请重新预览。",
-    "Model references changed after confirmation; the write was canceled. Preview again.",
-  ],
+const OPERATION_ERROR_MESSAGES: ReadonlyMap<string, Readonly<Record<InterfaceLanguage, string>>> = new Map([
+  [MODEL_FETCH_ERROR_CODES.staleConfirmation, {
+    zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.staleConfirmation],
+    en: "The model list or filter strategy changed. Preview again before applying.",
+  }],
+  [MODEL_FETCH_ERROR_CODES.removalsMismatch, {
+    zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.removalsMismatch],
+    en: "The deletion list no longer matches the confirmed list; the write was canceled. Preview again.",
+  }],
+  [MODEL_FETCH_ERROR_CODES.providerChanged, {
+    zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],
+    en: "Provider configuration changed after confirmation; the write was canceled. Preview again.",
+  }],
+  [MODEL_FETCH_ERROR_CODES.strategyChanged, {
+    zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.strategyChanged],
+    en: "Provider filter strategy changed after confirmation; the write was canceled. Preview again.",
+  }],
+  [MODEL_FETCH_ERROR_CODES.referencesChanged, {
+    zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.referencesChanged],
+    en: "Model references changed after confirmation; the write was canceled. Preview again.",
+  }],
 ]);
 
-export function translateBackendError(message: string, language: InterfaceLanguage): string {
+export function translateBackendError(error: unknown, language: InterfaceLanguage): string {
+  const message = error instanceof Error ? error.message : String(error);
   if (language === "zh") return message;
-  return BACKEND_ERROR_TRANSLATIONS.get(message) ?? message;
+  const code = typeof error === "object" && error !== null && "code" in error &&
+    typeof error.code === "string" ? error.code : undefined;
+  return (code ? OPERATION_ERROR_MESSAGES.get(code)?.[language] : undefined) ?? message;
 }
-

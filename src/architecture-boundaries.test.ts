@@ -312,10 +312,31 @@ describe("architecture boundaries", () => {
     for (const name of ["messagesFor", "interfaceLanguage", "translateBackendError"]) {
       expect(hasLocalFunction("settings-view.ts", name)).toBe(false);
     }
-    for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES", "BACKEND_ERROR_TRANSLATIONS"]) {
+    for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES", "OPERATION_ERROR_MESSAGES"]) {
       expect(hasLocalVariable("settings-view.ts", name)).toBe(false);
     }
-    expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual([]);
+    expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual(["operation-errors.ts"]);
+    expect(importsName("ui-messages.ts", "./operation-errors.js", "MODEL_FETCH_ERROR_CODES"))
+      .toBe(true);
+  });
+
+  it("preserves feature action error codes through the plugin-owned client boundary", () => {
+    expect(importsName("settings-view.ts", "./feature-client.js", "createModelFetchFeatureClient"))
+      .toBe(true);
+    expect(importsName("feature-client.ts", "openclaw/plugin-sdk/feature-contract", "createFeatureClient"))
+      .toBe(true);
+    expect(importsName("feature-client.ts", "./operation-errors.js", "ModelFetchOperationError"))
+      .toBe(true);
+    expect((productionModuleGraph().get("feature-client.ts") ?? [])).toEqual([
+      "contract.ts",
+      "operation-errors.ts",
+    ]);
+    expect((productionModuleGraph().get("operation-errors.ts") ?? [])).toEqual([]);
+    expect(importsName("operations.ts", "./operation-errors.js", "MODEL_FETCH_OPERATION_ERROR_MESSAGES"))
+      .toBe(true);
+    expect(importsName("ui-messages.ts", "./operation-errors.js", "MODEL_FETCH_OPERATION_ERROR_MESSAGES"))
+      .toBe(true);
+    expect(hasLocalFunction("settings-view.ts", "messageForError")).toBe(false);
   });
 
   it("resolves provider filter and Agent strategy from one config source", () => {

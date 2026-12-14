@@ -4,6 +4,7 @@ import {
   messagesFor,
   translateBackendError,
 } from "./ui-messages.js";
+import { MODEL_FETCH_ERROR_CODES } from "./operation-errors.js";
 
 describe("settings UI messages", () => {
   it("provides the same message keys in both supported languages", () => {
@@ -13,34 +14,27 @@ describe("settings UI messages", () => {
   });
 
   it.each([
-    [
-      "模型列表或筛选策略已变化，请重新预览后再确认应用。",
-      "The model list or filter strategy changed. Preview again before applying.",
-    ],
-    [
-      "待删除模型与确认列表不一致，已取消写入。请重新预览。",
-      "The deletion list no longer matches the confirmed list; the write was canceled. Preview again.",
-    ],
-    [
-      "Provider 配置在确认后发生变化，已取消写入。请重新预览。",
-      "Provider configuration changed after confirmation; the write was canceled. Preview again.",
-    ],
-    [
-      "Provider 筛选策略在确认后发生变化，已取消写入。请重新预览。",
-      "Provider filter strategy changed after confirmation; the write was canceled. Preview again.",
-    ],
-    [
-      "模型引用在确认后发生变化，已取消写入。请重新预览。",
-      "Model references changed after confirmation; the write was canceled. Preview again.",
-    ],
-  ])("translates the exact backend message", (source, translated) => {
-    expect(translateBackendError(source, "zh")).toBe(source);
-    expect(translateBackendError(source, "en")).toBe(translated);
+    [MODEL_FETCH_ERROR_CODES.staleConfirmation,
+      "The model list or filter strategy changed. Preview again before applying."],
+    [MODEL_FETCH_ERROR_CODES.removalsMismatch,
+      "The deletion list no longer matches the confirmed list; the write was canceled. Preview again."],
+    [MODEL_FETCH_ERROR_CODES.providerChanged,
+      "Provider configuration changed after confirmation; the write was canceled. Preview again."],
+    [MODEL_FETCH_ERROR_CODES.strategyChanged,
+      "Provider filter strategy changed after confirmation; the write was canceled. Preview again."],
+    [MODEL_FETCH_ERROR_CODES.referencesChanged,
+      "Model references changed after confirmation; the write was canceled. Preview again."],
+  ])("localizes error code %s independent of the backend message", (code, translated) => {
+    const error = Object.assign(new Error("服务端文案可以独立调整"), { code });
+    expect(translateBackendError(error, "zh")).toBe(error.message);
+    expect(translateBackendError(error, "en")).toBe(translated);
   });
 
-  it("preserves unknown errors rather than guessing from partial text", () => {
+  it("preserves unknown coded and uncoded errors without guessing from message text", () => {
     const message = "Provider configuration changed after confirmation";
     expect(translateBackendError(message, "en")).toBe(message);
+    expect(translateBackendError(Object.assign(new Error(message), { code: "NEW_CODE" }), "en"))
+      .toBe(message);
   });
 
   it("selects Chinese only for Chinese locales", () => {

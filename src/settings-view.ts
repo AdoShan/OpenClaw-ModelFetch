@@ -1,8 +1,7 @@
-import { createFeatureClient } from "openclaw/plugin-sdk/feature-contract";
 import type { ControlUiView, ControlUiViewContext } from "openclaw/plugin-sdk/control-ui";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { evaluateModelFilter } from "./filter-policy.js";
-import { modelFetchContract } from "./contract.js";
+import { createModelFetchFeatureClient } from "./feature-client.js";
 import { interfaceLanguage, messagesFor, translateBackendError } from "./ui-messages.js";
 import type { InterfaceLanguage, InterfaceMessages } from "./ui-messages.js";
 import {
@@ -292,10 +291,6 @@ function formatAge(value: string | undefined, m: InterfaceMessages): string {
   return m.daysAgo(Math.floor(seconds / 86_400));
 }
 
-function messageForError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export type ModelFetchSettingsOptions = {
   autoFetch?: boolean;
 };
@@ -308,7 +303,7 @@ export function mountModelFetchSettings(
   const document = container.ownerDocument;
   const language = interfaceLanguage(context.host.locale);
   const m = messagesFor(language);
-  const feature = createFeatureClient(modelFetchContract, context.host);
+  const feature = createModelFetchFeatureClient(context.host);
   const drafts = new Map<string, DraftState>();
   const remotes = new Map<string, RemoteState>();
   let initialized = false;
@@ -419,7 +414,7 @@ export function mountModelFetchSettings(
     return drafts.get(currentId);
   }
 
-  function setError(next: string) {
+  function setError(next: unknown) {
     error = translateBackendError(next, language);
     notice = "";
   }
@@ -781,7 +776,7 @@ export function mountModelFetchSettings(
         fetchedAt: output.fetchedAt,
       });
     } catch (cause) {
-      if (requestGeneration === generation) setError(messageForError(cause));
+      if (requestGeneration === generation) setError(cause);
     } finally {
       if (requestGeneration === generation) {
         fetching = false;
@@ -803,7 +798,7 @@ export function mountModelFetchSettings(
       if (options.autoFetch !== false && currentId) await fetchRemote();
     } catch (cause) {
       loading = false;
-      setError(messageForError(cause));
+      setError(cause);
       render();
     }
   }
@@ -844,7 +839,7 @@ export function mountModelFetchSettings(
       });
       setNotice(m.savedNotice(provider.label));
     } catch (cause) {
-      setError(messageForError(cause));
+      setError(cause);
     } finally {
       saving = false;
       render();
@@ -1021,7 +1016,7 @@ export function mountModelFetchSettings(
       }
       reloadAfterApply = output.persisted;
     } catch (cause) {
-      setError(messageForError(cause));
+      setError(cause);
       pendingPlan = null;
       if (typeof refs.deleteDialog.close === "function" && refs.deleteDialog.open) {
         refs.deleteDialog.close();
@@ -1114,7 +1109,7 @@ export function mountModelFetchSettings(
       renderDeleteReferences(protectedModels);
       openDeleteDialog();
     } catch (cause) {
-      setError(messageForError(cause));
+      setError(cause);
     } finally {
       previewing = false;
       render();

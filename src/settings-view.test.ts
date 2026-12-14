@@ -6,6 +6,7 @@ import {
   computeModelChanges,
   mountModelFetchSettings,
 } from "./settings-view.js";
+import { MODEL_FETCH_ERROR_CODES } from "./operation-errors.js";
 import type {
   AffectedSession,
   ApplyPlan,
@@ -164,6 +165,8 @@ function createHarness(locale = "zh-CN") {
         return {
           ok: false,
           error: error instanceof Error ? error.message : String(error),
+          ...(error && typeof error === "object" && "code" in error &&
+            typeof error.code === "string" ? { code: error.code } : {}),
         };
       }
     },
@@ -567,6 +570,32 @@ describe("Model Fetch settings view", () => {
         false,
       );
       expect(reload).not.toHaveBeenCalled();
+    });
+  });
+
+  it("localizes an apply conflict from its stable code rather than backend copy", async () => {
+    const harness = createHarness("en-US");
+    await mountReady(harness);
+    harness.handlers.set("strategy.apply", async () => {
+      throw Object.assign(new Error("服务端文案已变更"), {
+        code: MODEL_FETCH_ERROR_CODES.referencesChanged,
+      });
+    });
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    const dialog = harness.container.querySelector<HTMLDialogElement>(
+      '[data-ref="deleteDialog"]',
+    )!;
+    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(harness.container.querySelector('[data-ref="errorText"]')?.textContent)
+        .toBe("Model references changed after confirmation; the write was canceled. Preview again.");
     });
   });
 

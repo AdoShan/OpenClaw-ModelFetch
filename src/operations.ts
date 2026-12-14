@@ -8,6 +8,11 @@ import type {
 import { listConfiguredAgentEntries } from "./agent-config.js";
 import { normalizeTargetAgentIds } from "./agent-targets.js";
 import { modelFetchContract } from "./contract.js";
+import {
+  MODEL_FETCH_ERROR_CODES,
+  MODEL_FETCH_OPERATION_ERROR_MESSAGES,
+  ModelFetchOperationError,
+} from "./operation-errors.js";
 import { resolveProviderStrategy } from "./provider-strategy.js";
 import {
   fetchProviderModels,
@@ -468,10 +473,16 @@ export function createModelFetchOperations({
   ): Promise<ApplyStrategyOutput> {
     const computed = await computePlan(provider);
     if (computed.fingerprint !== fingerprint) {
-      throw new Error("模型列表或筛选策略已变化，请重新预览后再确认应用。");
+      throw new ModelFetchOperationError(
+        MODEL_FETCH_ERROR_CODES.staleConfirmation,
+        MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.staleConfirmation],
+      );
     }
     if (!sameStringSets(computed.removedIds, expectedRemovals)) {
-      throw new Error("待删除模型与确认列表不一致，已取消写入。请重新预览。");
+      throw new ModelFetchOperationError(
+        MODEL_FETCH_ERROR_CODES.removalsMismatch,
+        MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.removalsMismatch],
+      );
     }
 
     const rewrites = validateReferenceRewrites(referenceRewrites, {
@@ -506,16 +517,25 @@ export function createModelFetchOperations({
           computed.provider,
           computed.existingModels,
         )) {
-          throw new Error("Provider 配置在确认后发生变化，已取消写入。请重新预览。");
+          throw new ModelFetchOperationError(
+            MODEL_FETCH_ERROR_CODES.providerChanged,
+            MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],
+          );
         }
         const currentFilter = normalizeFilter(
           resolveProviderStrategy(provider, config, factoryConfig).filter,
         );
         if (JSON.stringify(currentFilter) !== JSON.stringify(computed.filter)) {
-          throw new Error("Provider 筛选策略在确认后发生变化，已取消写入。请重新预览。");
+          throw new ModelFetchOperationError(
+            MODEL_FETCH_ERROR_CODES.strategyChanged,
+            MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.strategyChanged],
+          );
         }
         if (referenceProtectionDrift(config, provider, computed)) {
-          throw new Error("模型引用在确认后发生变化，已取消写入。请重新预览。");
+          throw new ModelFetchOperationError(
+            MODEL_FETCH_ERROR_CODES.referencesChanged,
+            MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.referencesChanged],
+          );
         }
 
         const replacement = replaceProviderModels(config, {
@@ -625,7 +645,7 @@ export function registerModelFetchOperations(
           return {
             ok: false,
             error: `Invalid payload for ${id}.`,
-            code: "INVALID_INPUT",
+            code: MODEL_FETCH_ERROR_CODES.invalidInput,
           };
         }
         try {
@@ -634,7 +654,7 @@ export function registerModelFetchOperations(
             return {
               ok: false,
               error: `Missing handler for ${id}.`,
-              code: "OPERATION_FAILED",
+              code: MODEL_FETCH_ERROR_CODES.operationFailed,
             };
           }
           return {
@@ -645,7 +665,9 @@ export function registerModelFetchOperations(
           return {
             ok: false,
             error: errorMessage(error),
-            code: "OPERATION_FAILED",
+            code: error instanceof ModelFetchOperationError
+              ? error.code
+              : MODEL_FETCH_ERROR_CODES.operationFailed,
           };
         }
       },

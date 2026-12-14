@@ -18,6 +18,9 @@ src/contract.ts
   -> src/schemas.ts
 src/control-ui.ts
   -> src/settings-view.ts
+src/feature-client.ts
+  -> src/contract.ts
+  -> src/operation-errors.ts
 src/filter-policy.ts
   -> src/schemas.ts
 src/index.ts
@@ -42,6 +45,7 @@ src/model-replacement.ts
   -> src/model-fetch.ts
   -> src/model-references.ts
   -> src/schemas.ts
+src/operation-errors.ts
 src/operations.ts
   -> src/agent-config.ts
   -> src/agent-targets.ts
@@ -51,6 +55,7 @@ src/operations.ts
   -> src/model-fetch.ts
   -> src/model-references.ts
   -> src/model-replacement.ts
+  -> src/operation-errors.ts
   -> src/provider-strategy.ts
   -> src/schemas.ts
   -> src/session-cleanup.ts
@@ -65,15 +70,16 @@ src/session-cleanup.ts
   -> src/schemas.ts
 src/settings-view.ts
   -> src/agent-targets.ts
-  -> src/contract.ts
+  -> src/feature-client.ts
   -> src/filter-policy.ts
   -> src/reference-review.ts
   -> src/schemas.ts
   -> src/ui-messages.ts
 src/ui-messages.ts
+  -> src/operation-errors.ts
 ```
 
-`agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` owns filter/config behavior, Agent synchronization, endpoint construction, guarded HTTP, pagination, response-size limits and authentication lookup; its exports retain the catalog's historical module-level symbols as compatibility re-exports. `model-catalog.ts` owns Provider/Model types plus provider response page parsing and row normalization, and has no production-module dependencies. `model-references.ts` owns backend model-reference discovery, alias resolution, protection, rewrite application and validation against a freshly computed plan, metadata migration, and default-model resolution. `reference-review.ts` owns the Control UI's protected-model candidate projection, safe default choice, and conversion of selections to the operation DTO. `ui-messages.ts` owns the settings UI's typed English/Chinese message catalogs, locale choice, and exact legacy backend-message presentation; it is dependency-free. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
+`agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` owns filter/config behavior, Agent synchronization, endpoint construction, guarded HTTP, pagination, response-size limits and authentication lookup; its exports retain the catalog's historical module-level symbols as compatibility re-exports. `model-catalog.ts` owns Provider/Model types plus provider response page parsing and row normalization, and has no production-module dependencies. `model-references.ts` owns backend model-reference discovery, alias resolution, protection, rewrite application and validation against a freshly computed plan, metadata migration, and default-model resolution. `reference-review.ts` owns the Control UI's protected-model candidate projection, safe default choice, and conversion of selections to the operation DTO. `operation-errors.ts` owns stable action failure codes and the typed operation error. `feature-client.ts` wraps the public OpenClaw `FeatureTransport` and restores coded action errors before the SDK client turns them into plain errors. `ui-messages.ts` owns the settings UI's typed English/Chinese message catalogs and locale choice, plus presentation keyed by operation error code. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
 
 `provider-strategy.ts` resolves saved filter and target-Agent settings together from one source. A runtime `plugins.entries.model-fetch.config.providers` map takes precedence as a whole; factory configuration is a fallback only when that runtime provider map is absent. A missing provider within a present runtime map does not inherit factory settings.
 
@@ -104,7 +110,7 @@ src/ui-messages.ts
 | Model-reference discovery and rewrite | `src/model-references.ts` | One authoritative path walker and migration implementation; consumers depend on this domain module instead of the network/config module |
 | Provider response normalization | `src/model-catalog.ts`; HTTP and safety orchestration in `src/model-fetch.ts` | One pure catalog parser/mapping module; transport bounds remain owned by the fetch operation and are contract-tested |
 | Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |
-| Error localization | Backend Chinese messages in `src/operations.ts` and regex translations in `src/settings-view.ts` | Replace fragile message matching with typed error codes only if operation contract can preserve host-visible messages |
+| Error localization | Stable codes in `src/operation-errors.ts`; bilingual presentation in `src/ui-messages.ts`; SDK transport adapter in `src/feature-client.ts` | Action failures retain `{ ok:false, error, code }` and their human-readable messages; UI localizes known codes without parsing server copy |
 | Plugin metadata | `package.json` (npm release version), `openclaw.plugin.json` (host manifest), `src/schemas.ts` (runtime config validation) | Version and discovery/runtime config schema copies are contract-checked; differing descriptions are intentional audience-specific metadata |
 | Build validation | npm scripts and CI; local OpenClaw host is pinned to 2026.10.10 | Record host/API mismatches; do not infer plugin validation success from build success |
 
