@@ -2,7 +2,7 @@ import {
   listAuthoredAgentEntries,
   listConfiguredAgentEntries,
 } from "./agent-config.js";
-import type { ProtectedModel } from "./schemas.js";
+import type { ProtectedModel, ReferenceRewrite } from "./schemas.js";
 
 type ModelReference = {
   path: string;
@@ -12,6 +12,12 @@ type ModelReference = {
 
 type ModelReferenceVisitor = (reference: ModelReference) => void;
 type ModelRefPair = { fromRef: string; toRef: string };
+
+export type NormalizedReferenceRewrite = {
+  protectedModelId: string;
+  fromRef: string;
+  toRef: string;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -311,6 +317,82 @@ export function rewriteModelReferences(
   });
 
   return { changed: changed.length > 0, paths: changed.sort((left, right) => left.localeCompare(right)) };
+}
+
+/**
+ * Validates requested rewrites against the freshly computed replacement.
+ * Sources must be protected models and destinations must survive in the same
+ * provider. Two requested rewrites may not create a chain between protected
+ * models because applying them sequentially would make the result order-based.
+ */
+export function validateReferenceRewrites(
+  requested: readonly ReferenceRewrite[] | undefined,
+  context: {
+    providerId: string;
+    protectedModels: readonly ProtectedModel[];
+    finalModelIds: readonly string[];
+    removedIds: readonly string[];
+  },
+): NormalizedReferenceRewrite[] {
+  if (!requested || requested.length === 0) return [];
+
+  const protectedIds = new Set(context.protectedModels.map((entry) => entry.modelId));
+  const survivingIds = new Set(context.finalModelIds);
+  const removedIds = new Set(context.removedIds);
+  const providerPrefix = `${context.providerId}/`;
+  const result: NormalizedReferenceRewrite[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of requested) {
+    const protectedModelId = entry.protectedModelId.trim();
+    if (!protectedIds.has(protectedModelId)) {
+      throw new Error(
+        `引用改写目标 ${protectedModelId} 不在本次保留列表中，已取消写入。请重新预览。`,
+      );
+    }
+    if (seen.has(protectedModelId)) continue;
+
+    const targetRef = entry.targetRef.trim();
+    if (!targetRef.startsWith(providerPrefix)) {
+      throw new Error(
+        `引用改写目标 ${targetRef} 不属于当前 Provider，已取消写入。请重新预览。`,
+      );
+    }
+    const targetId = targetRef.slice(providerPrefix.length);
+    if (!targetId) {
+      throw new Error(
+        `引用改写目标 ${targetRef} 无效，已取消写入。请重新预览。`,
+      );
+    }
+    if (removedIds.has(targetId) || !survivingIds.has(targetId)) {
+      throw new Error(
+        `引用改写目标 ${targetRef} 也会被删除，已取消写入。请重新预览。`,
+      );
+    }
+
+    seen.add(protectedModelId);
+    result.push({
+      protectedModelId,
+      fromRef: `${context.providerId}/${protectedModelId}`,
+      toRef: targetRef,
+    });
+  }
+
+  const rewrittenProtectedIds = new Set(
+    result.map((entry) => entry.protectedModelId),
+  );
+  for (const entry of result) {
+    const targetId = entry.toRef.slice(providerPrefix.length);
+    if (
+      targetId !== entry.protectedModelId &&
+      rewrittenProtectedIds.has(targetId)
+    ) {
+      throw new Error(
+        `引用改写目标 ${entry.toRef} 也会在本次操作中被改写，已取消写入。请改为一个最终保留的模型。`,
+      );
+    }
+  }
+  return result;
 }
 
 /** Moves model metadata and allowlist references to a surviving model spelling. */

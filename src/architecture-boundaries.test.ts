@@ -253,9 +253,13 @@ describe("architecture boundaries", () => {
       "migrateModelRefEntries",
       "resolveDefaultModelRef",
       "rewriteModelReferences",
+      "validateReferenceRewrites",
     ]) {
       expect(hasLocalFunction("model-fetch.ts", name)).toBe(false);
     }
+    expect(importsName("operations.ts", "./model-references.js", "validateReferenceRewrites"))
+      .toBe(true);
+    expect(hasLocalFunction("operations.ts", "normalizeReferenceRewrites")).toBe(false);
   });
 
   it("keeps provider row mapping and catalog response parsing in the catalog module", () => {

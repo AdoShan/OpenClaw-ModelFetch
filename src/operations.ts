@@ -26,6 +26,7 @@ import {
   collectCaseVariantRelations,
   collectModelReferenceUsages,
   resolveDefaultModelRef,
+  validateReferenceRewrites,
 } from "./model-references.js";
 import { runModelFetch } from "./agent-tool.js";
 import {
@@ -51,7 +52,6 @@ import type {
   PreviewApplyOutput,
   ProviderSummary,
   ProtectedModel,
-  ReferenceRewrite,
   SaveStrategyInput,
   SaveStrategyOutput,
 } from "./schemas.js";
@@ -135,87 +135,6 @@ function normalizeFilter(filter: ModelFilterConfig): ModelFilterConfig {
 
 function configPath(providerId: string): string {
   return `models.providers.${providerId}.models`;
-}
-
-type NormalizedRewrite = {
-  protectedModelId: string;
-  fromRef: string;
-  toRef: string;
-};
-
-/**
- * Validates the requested reference rewrites against the plan.
- *
- * A rewrite may only retarget a model that the plan protects, and it may only
- * point at a model that survives the replacement. Rewriting to a model that is
- * itself removed would leave the config with a dangling reference, so the
- * whole plan is rejected instead.
- */
-function normalizeReferenceRewrites(
-  requested: readonly ReferenceRewrite[] | undefined,
-  computed: ComputedPlan,
-): NormalizedRewrite[] {
-  if (!requested || requested.length === 0) return [];
-
-  const protectedIds = new Set(
-    computed.protectedModels.map((entry) => entry.modelId),
-  );
-  const survivingIds = new Set(computed.finalModels.map((model) => model.id));
-  const removedIds = new Set(computed.removedIds);
-  const providerPrefix = `${computed.providerId}/`;
-
-  const result: NormalizedRewrite[] = [];
-  const seen = new Set<string>();
-  for (const entry of requested) {
-    const protectedModelId = entry.protectedModelId.trim();
-    if (!protectedIds.has(protectedModelId)) {
-      throw new Error(
-        `引用改写目标 ${protectedModelId} 不在本次保留列表中，已取消写入。请重新预览。`,
-      );
-    }
-    if (seen.has(protectedModelId)) continue;
-
-    const targetRef = entry.targetRef.trim();
-    if (!targetRef.startsWith(providerPrefix)) {
-      throw new Error(
-        `引用改写目标 ${targetRef} 不属于当前 Provider，已取消写入。请重新预览。`,
-      );
-    }
-    const targetId = targetRef.slice(providerPrefix.length);
-    if (!targetId) {
-      throw new Error(
-        `引用改写目标 ${targetRef} 无效，已取消写入。请重新预览。`,
-      );
-    }
-    if (removedIds.has(targetId) || !survivingIds.has(targetId)) {
-      throw new Error(
-        `引用改写目标 ${targetRef} 也会被删除，已取消写入。请重新预览。`,
-      );
-    }
-
-    seen.add(protectedModelId);
-    result.push({
-      protectedModelId,
-      fromRef: `${computed.providerId}/${protectedModelId}`,
-      toRef: targetRef,
-    });
-  }
-
-  const rewrittenProtectedIds = new Set(
-    result.map((entry) => entry.protectedModelId),
-  );
-  for (const entry of result) {
-    const targetId = entry.toRef.slice(providerPrefix.length);
-    if (
-      targetId !== entry.protectedModelId &&
-      rewrittenProtectedIds.has(targetId)
-    ) {
-      throw new Error(
-        `引用改写目标 ${entry.toRef} 也会在本次操作中被改写，已取消写入。请改为一个最终保留的模型。`,
-      );
-    }
-  }
-  return result;
 }
 
 function planFingerprint(input: {
@@ -555,10 +474,12 @@ export function createModelFetchOperations({
       throw new Error("待删除模型与确认列表不一致，已取消写入。请重新预览。");
     }
 
-    const rewrites = normalizeReferenceRewrites(
-      referenceRewrites,
-      computed,
-    );
+    const rewrites = validateReferenceRewrites(referenceRewrites, {
+      providerId: computed.providerId,
+      protectedModels: computed.protectedModels,
+      finalModelIds: computed.finalModels.map((model) => model.id),
+      removedIds: computed.removedIds,
+    });
 
     const nextTargetAgents = normalizeTargetAgentIds(
       targetAgents ?? savedTargetAgents(provider),

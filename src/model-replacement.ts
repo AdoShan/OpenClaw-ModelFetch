@@ -14,20 +14,15 @@ import {
   collectCaseVariantRelations,
   migrateModelRefEntries,
   rewriteModelReferences,
+  type NormalizedReferenceRewrite,
 } from "./model-references.js";
-
-export type NormalizedRewrite = {
-  protectedModelId: string;
-  fromRef: string;
-  toRef: string;
-};
 
 export type ProviderModelReplacement = {
   providerId: string;
   provider: ProviderLike;
   existingModels: readonly ModelDefinitionLike[];
   mergedModels: readonly ModelDefinitionLike[];
-  rewrites?: readonly NormalizedRewrite[];
+  rewrites?: readonly NormalizedReferenceRewrite[];
   caseVariants?: readonly CaseVariant[];
   targetAgents: readonly string[];
 };
