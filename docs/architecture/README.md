@@ -40,7 +40,7 @@ src/session-cleanup.ts -> src/agent-config.ts
 | Session model selection and lock | OpenClaw session store | Discovers affected entries and rechecks lock/current selection before patching |
 | Drafts, fetched lists and pending confirmation | Control UI view instance | Keeps these transient in memory, scoped by Provider and view lifecycle |
 | Operation input/output shapes | `src/schemas.ts` | Derives TypeScript types from runtime schemas in `src/contract.ts`; UI uses those required DTO types without local compatibility shadows |
-| Plugin package/build metadata | `package.json`, `openclaw.plugin.json`, OpenClaw build | Currently spans package, manifest and generated build output; keep version and UI entry synchronized |
+| Plugin release version | `package.json` owns the npm release version; `openclaw.plugin.json` repeats it for the host | `src/plugin-metadata.test.ts` enforces version equality; package and host descriptions remain independently owned because they target different audiences |
 
 ## Baseline Findings
 
@@ -52,7 +52,7 @@ src/session-cleanup.ts -> src/agent-config.ts
 | Model-reference discovery and rewrite | `src/model-fetch.ts` walker; migration in same module | Keep one authoritative path set; consider extracting a domain module with contract tests |
 | Model replacement and conflict retries | `src/model-replacement.ts` used by tool and UI operations | Shared implementation already exists; preserve the common final-draft path |
 | Error localization | Backend Chinese messages in `src/operations.ts` and regex translations in `src/settings-view.ts` | Replace fragile message matching with typed error codes only if operation contract can preserve host-visible messages |
-| Plugin metadata | `package.json` and `openclaw.plugin.json` | Add drift checks or generation only after establishing which file/package tools treat as authoritative |
+| Plugin metadata | `package.json` (npm release version) and `openclaw.plugin.json` (host manifest) | Version is contractually duplicated and checked; differing descriptions are intentional audience-specific metadata |
 | Build validation | npm scripts and CI; local OpenClaw host is pinned to 2026.10.10 | Record host/API mismatches; do not infer plugin validation success from build success |
 
 ## Verification Baseline

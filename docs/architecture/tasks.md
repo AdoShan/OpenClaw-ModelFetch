@@ -10,7 +10,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
 - [x] Consolidate Agent target normalization after confirming identical filtering, trim, deduplication and order semantics across config, operations and UI.
 - [ ] Audit filter/config precedence in `model-fetch.ts` and operation setup against the runtime's authored-versus-effective config contract.
-- [ ] Establish canonical package/plugin metadata authority and CI checks for `package.json` versus `openclaw.plugin.json` drift.
+- [x] Establish the package release version as authoritative and enforce version equality with `openclaw.plugin.json`.
 
 ## Medium Priority
 

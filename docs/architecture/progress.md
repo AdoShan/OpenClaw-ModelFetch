@@ -20,7 +20,8 @@ Reduce architectural entropy through isolated, behavior-preserving batches. Keep
 | 2 | Consolidate target-Agent ID validation, trimming and deduplication in `agent-targets.ts`; enforce all consumer imports with AST test | 138/138 tests, both TS checks, build, and npm pack dry-run passed. | `5790944e` |
 | 3 | Remove optional UI DTO overlays and obsolete response-shape fallbacks; use `AffectedSession` from `schemas.ts` | 139/139 tests, both TS checks, build, and npm pack dry-run passed. `settings-view.test.ts` also passes a focused strict TypeScript check. | `d2fd0ea6` |
 | 4 | Extract `listConfiguredAgentEntries` and its runtime-list fallback into `agent-config.ts`; migrate all callers and add direct compatibility tests | 143/143 tests, both TS project checks, server build, and `git diff --check` passed. Plugin bundle validation remains blocked by the installed host/API mismatch. | `87be5231` |
-| 5 | Add strict TypeScript checking for every test source; align session-store and UI test doubles with the current SDK contracts | 143/143 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. | Commit below |
+| 5 | Add strict TypeScript checking for every test source; align session-store and UI test doubles with the current SDK contracts | 143/143 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. | `f7152091` |
+| 6 | Define npm release version authority and contract-test plugin manifest version parity; retain independently useful descriptions | 144/144 tests, server/UI/test TypeScript checks, and `git diff --check` passed. | Commit below |
 
 Server builds and pack previews in batches 1 to 3 did not establish that the manifest's Control UI assets were present. Plugin discovery blocked that check. ACE MCP retrieval of the isolated worktree was denied by tool review; no ACE result was obtained for this batch.
 
