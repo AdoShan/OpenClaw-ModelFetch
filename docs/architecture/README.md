@@ -94,7 +94,8 @@ src/ui-messages.ts
 | Agent defaults, model entries and allowlists | OpenClaw Agent config | Synchronizes provider-scoped model references without claiming ownership of other providers or wildcard rules |
 | Explicit model consumers | OpenClaw config fields across tools, agents, hooks, channels and TTS | Protects or rewrites references through the model-reference walker |
 | Session model selection and lock | OpenClaw session store | Discovers affected entries and rechecks lock/current selection before patching |
-| Drafts, fetched lists and pending confirmation | Control UI view instance | Keeps these transient in memory, scoped by Provider and view lifecycle |
+| Drafts and fetched lists | Control UI view instance | Keeps these transient in memory, scoped by Provider and view lifecycle |
+| Pending deletion/reference review | `PendingReview` in `src/settings-view.ts` | Binds the preview Provider, plan, target Agents, rewrite candidates and selections into one view-owned value; Provider changes and strategy edits stay disabled until apply or cancel |
 | Operation input/output shapes | `src/schemas.ts` | Derives TypeScript types from runtime schemas in `src/contract.ts`; UI uses those required DTO types without local compatibility shadows |
 | Plugin discovery config validation | `openclaw.plugin.json` (pre-runtime host contract), mirrored by `src/schemas.ts` at runtime | `src/plugin-metadata.test.ts` validates sample configurations against both and enforces full structural parity; OpenClaw does not generate the root manifest schema |
 | Plugin release version | `package.json` owns the npm release version; `openclaw.plugin.json` repeats it for the host | `src/plugin-metadata.test.ts` enforces version equality; package and host descriptions remain independently owned because they target different audiences |

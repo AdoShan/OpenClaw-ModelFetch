@@ -508,6 +508,76 @@ describe("Model Fetch settings view", () => {
     });
   });
 
+  it("keeps a confirmation bound to its preview Provider", async () => {
+    const harness = createHarness();
+    await mountReady(harness);
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    const dialog = harness.container.querySelector<HTMLDialogElement>(
+      '[data-ref="deleteDialog"]',
+    )!;
+    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
+
+    const providerSelect = harness.container.querySelector<HTMLSelectElement>(
+      '[data-ref="providerSelect"]',
+    )!;
+    expect(providerSelect.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')?.disabled)
+      .toBe(true);
+    const agentTargets = harness.container.querySelectorAll<HTMLInputElement>(
+      '[data-ref="agentTargets"] input[type="checkbox"]',
+    );
+    expect([...agentTargets].every((checkbox) => checkbox.disabled)).toBe(true);
+    const includeRegex = harness.container.querySelector<HTMLInputElement>(
+      '[data-ref="includeRegex"]',
+    )!;
+    includeRegex.value = "changed-after-preview";
+    includeRegex.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    const workerTarget = [...agentTargets].find((checkbox) =>
+      checkbox.getAttribute("aria-label")?.includes("worker"),
+    )!;
+    workerTarget.checked = true;
+    workerTarget.dispatchEvent(new harness.window.Event("change", { bubbles: true }));
+    chooseProvider(harness, "ollama");
+    expect(selectedProviderId(harness)).toBe("openrouter");
+
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await vi.waitFor(() => {
+      const apply = harness.requests.find((request) => request.actionId === "strategy.apply");
+      expect(apply?.payload).toMatchObject({
+        provider: "openrouter",
+        targetAgents: ["main"],
+      });
+    });
+  });
+
+  it("releases the Provider selection lock when a confirmation is canceled", async () => {
+    const harness = createHarness();
+    await mountReady(harness);
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    const dialog = harness.container.querySelector<HTMLDialogElement>(
+      '[data-ref="deleteDialog"]',
+    )!;
+    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
+    expect(harness.container.querySelector<HTMLSelectElement>('[data-ref="providerSelect"]')?.disabled)
+      .toBe(true);
+
+    harness.container
+      .querySelector<HTMLButtonElement>('[data-ref="cancelDelete"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    expect(harness.container.querySelector<HTMLSelectElement>('[data-ref="providerSelect"]')?.disabled)
+      .toBe(false);
+    chooseProvider(harness, "ollama");
+    expect(selectedProviderId(harness)).toBe("ollama");
+  });
+
   it("applies a confirmed deletion on the first click and refreshes the page", async () => {
     const harness = createHarness();
     const reload = vi.fn();
@@ -630,6 +700,10 @@ describe("Model Fetch settings view", () => {
       expect(
         harness.requests.some((request) => request.actionId === "strategy.apply"),
       ).toBe(true),
+    );
+    await vi.waitFor(() =>
+      expect(harness.container.querySelector('[data-ref="deleteDialog"]')?.hasAttribute("open"))
+        .toBe(false),
     );
 
     chooseProvider(harness, "ollama");
