@@ -8,6 +8,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [x] Extract provider page parsing and row normalization into the dependency-free `model-catalog.ts`; retain HTTP, SSRF, response bounds, pagination orchestration and response release in `model-fetch.ts`.
 - [x] Extract protected-model rewrite candidate projection, safe default selection, and UI-to-operation rewrite DTO conversion from `settings-view.ts` into `reference-review.ts`; retain DOM rendering and user selection state in the view.
 - [x] Move server-side model-reference rewrite validation out of operation orchestration and into the canonical `model-references.ts` domain; retain fresh-plan computation in operations and final-draft mutation in `model-replacement.ts`.
+- [x] Move the typed settings message catalogs, locale selection, and exact legacy backend-error presentation out of the large DOM view into dependency-free `ui-messages.ts`; preserve host error response behavior and message fallbacks.
 - [x] Extract the shared authored-entry/legacy-list projection to `agent-config.ts` and migrate sync, operation, and session-cleanup callers.
 - [x] Use schema-derived preview/apply DTOs in the UI; remove compatibility shadows/fallbacks after verifying required fields, contract typing, and history.
 - [ ] Replace Chinese-message parsing for backend error localization with stable error codes while preserving action response contracts.
@@ -21,7 +22,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 - [x] Derive the complete production import graph from source and enforce exact synchronization with the documented architecture map.
 - [x] Contract-test `openclaw.plugin.json.configSchema` against the runtime TypeBox schema; OpenClaw requires the root manifest before plugin code loads and its builder does not generate this field.
 - [ ] Re-check whether the read-only runtime `agents.list` projection remains required against the installed and minimum supported OpenClaw versions; authored writes are now restricted to `agents.entries`.
-- [ ] Continue assessing localization message ownership and reduce remaining settings-view state/render/action coupling without introducing forwarding layers; the protected-reference review decision logic now has a focused pure module.
+- [ ] Continue assessing remaining settings-view state/render/action coupling without introducing forwarding layers; localization data and translation now have an independent, tested owner.
 - [ ] Assess whether model discovery parsing has provider-specific contracts that merit focused tests/modules; retain SSRF, response-size, timeout, pagination and release semantics. Transport limits and response release are now enforced by contract tests; payload-specific parsing review remains open.
 - [ ] Inventory plugin manifest/package/build version repetition and generate only when a single authoritative source can be verified.
 

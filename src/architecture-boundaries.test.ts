@@ -181,6 +181,17 @@ function hasLocalFunction(file: string, name: string): boolean {
   return found;
 }
 
+function hasLocalVariable(file: string, name: string): boolean {
+  let found = false;
+  visit(sourceAst(file).program, (node) => {
+    if (node.type !== "VariableDeclarator" || node.id === null || typeof node.id !== "object") {
+      return;
+    }
+    found ||= (node.id as AstNode).name === name;
+  });
+  return found;
+}
+
 function callsName(file: string, functionName: string, callName: string): boolean {
   const ast = sourceAst(file);
   let found = false;
@@ -289,6 +300,22 @@ describe("architecture boundaries", () => {
     expect(hasLocalFunction("reference-review.ts", "caseVariantChoice")).toBe(true);
     expect(hasLocalFunction("settings-view.ts", "caseVariantChoice")).toBe(false);
     expect((productionModuleGraph().get("reference-review.ts") ?? [])).toEqual(["schemas.ts"]);
+  });
+
+  it("keeps settings UI copy and backend error presentation in one message catalog", () => {
+    expect(importsName("settings-view.ts", "./ui-messages.js", "messagesFor")).toBe(true);
+    expect(importsName("settings-view.ts", "./ui-messages.js", "interfaceLanguage")).toBe(true);
+    expect(importsName("settings-view.ts", "./ui-messages.js", "translateBackendError"))
+      .toBe(true);
+    expect(hasLocalTypeAlias("settings-view.ts", ["InterfaceMessages", "InterfaceLanguage"]))
+      .toBe(false);
+    for (const name of ["messagesFor", "interfaceLanguage", "translateBackendError"]) {
+      expect(hasLocalFunction("settings-view.ts", name)).toBe(false);
+    }
+    for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES", "BACKEND_ERROR_TRANSLATIONS"]) {
+      expect(hasLocalVariable("settings-view.ts", name)).toBe(false);
+    }
+    expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual([]);
   });
 
   it("resolves provider filter and Agent strategy from one config source", () => {
