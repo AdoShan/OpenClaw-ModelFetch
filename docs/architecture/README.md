@@ -1,6 +1,6 @@
 # Architecture Map
 
-This map describes the repository at the architecture-governance baseline. Update it with each completed refactoring batch; verify contracts against the current OpenClaw SDK and runtime before changing them.
+This map describes the current repository after the recorded governance batches. The automated architecture test derives the production import graph from source AST; keep the ownership descriptions and forbidden UI-to-server boundary aligned with it.
 
 ## Module and Dependency Map
 
@@ -32,6 +32,8 @@ src/session-cleanup.ts -> src/agent-config.ts
 `agent-config.ts` projects authored and legacy Agent entries without copying the source draft. `model-fetch.ts` still mixes filter/config behavior, Agent synchronization, model-reference discovery/migration, remote endpoint normalization, response mapping, guarded HTTP, and authentication lookup. `operations.ts` coordinates preview/confirmation/write workflows. `model-replacement.ts` owns shared final-draft writes and conflict retry. `session-cleanup.ts` owns session discovery and stale selection resets. The browser UI uses the operation contract and owns ephemeral interaction state.
 
 `provider-strategy.ts` resolves saved filter and target-Agent settings together from one source. A runtime `plugins.entries.model-fetch.config.providers` map takes precedence as a whole; factory configuration is a fallback only when that runtime provider map is absent. A missing provider within a present runtime map does not inherit factory settings.
+
+`architecture-boundaries.test.ts` derives local production imports and rejects cycles. It also prohibits `control-ui.ts` and `settings-view.ts` from importing `agent-tool.ts`, `model-fetch.ts`, `model-replacement.ts`, `operations.ts`, or `session-cleanup.ts`; add an exception only with a deliberate runtime contract and an ADR.
 
 ## State Ownership
 

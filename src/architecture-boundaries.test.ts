@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import { parse } from "@babel/parser";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,68 @@ type AstNode = Record<string, unknown>;
 function sourceAst(file: string) {
   const source = readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf8");
   return parse(source, { sourceType: "module", plugins: ["typescript"] });
+}
+
+function relativeImports(file: string): string[] {
+  const imports: string[] = [];
+  visit(sourceAst(file).program, (node) => {
+    const source = node.source;
+    if (
+      (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" ||
+        node.type === "ExportAllDeclaration") &&
+      source !== null && typeof source === "object" &&
+      typeof (source as AstNode).value === "string"
+    ) {
+      const value = (source as AstNode).value as string;
+      if (value.startsWith(".")) imports.push(value);
+    }
+  });
+  return imports;
+}
+
+function productionModuleGraph(): Map<string, string[]> {
+  const directory = dirname(fileURLToPath(import.meta.url));
+  const sourceFiles = readdirSync(directory)
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".d.ts"));
+  const sourceSet = new Set(sourceFiles);
+  return new Map(sourceFiles.map((file) => [
+    file,
+    relativeImports(file).flatMap((specifier) => {
+      const target = resolve(directory, specifier.replace(/\.js$/, ".ts"));
+      const targetFile = target.slice(directory.length + 1);
+      return sourceSet.has(targetFile) ? [targetFile] : [];
+    }),
+  ]));
+}
+
+function findDependencyCycle(graph: Map<string, string[]>): string[] | undefined {
+  const complete = new Set<string>();
+  const visiting = new Set<string>();
+  const path: string[] = [];
+
+  function visitModule(module: string): string[] | undefined {
+    if (visiting.has(module)) {
+      const start = path.indexOf(module);
+      return [...path.slice(start), module];
+    }
+    if (complete.has(module)) return undefined;
+    visiting.add(module);
+    path.push(module);
+    for (const dependency of graph.get(module) ?? []) {
+      const cycle = visitModule(dependency);
+      if (cycle) return cycle;
+    }
+    path.pop();
+    visiting.delete(module);
+    complete.add(module);
+    return undefined;
+  }
+
+  for (const module of graph.keys()) {
+    const cycle = visitModule(module);
+    if (cycle) return cycle;
+  }
+  return undefined;
 }
 
 function visit(node: unknown, inspect: (value: AstNode) => void): void {
@@ -124,5 +187,22 @@ describe("architecture boundaries", () => {
     }
     expect(hasLocalFunction("model-fetch.ts", "resolveProviderFilter")).toBe(false);
     expect(hasLocalFunction("model-fetch.ts", "resolveProviderTargetAgents")).toBe(false);
+  });
+
+  it("keeps the production module graph acyclic and the UI independent of server writers", () => {
+    const graph = productionModuleGraph();
+    expect(findDependencyCycle(graph)).toBeUndefined();
+
+    const serverOnlyModules = new Set([
+      "agent-tool.ts",
+      "model-fetch.ts",
+      "model-replacement.ts",
+      "operations.ts",
+      "session-cleanup.ts",
+    ]);
+    for (const uiModule of ["control-ui.ts", "settings-view.ts"]) {
+      expect((graph.get(uiModule) ?? []).filter((dependency) => serverOnlyModules.has(dependency)))
+        .toEqual([]);
+    }
   });
 });

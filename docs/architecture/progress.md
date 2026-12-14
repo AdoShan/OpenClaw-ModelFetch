@@ -22,7 +22,8 @@ Reduce architectural entropy through isolated, behavior-preserving batches. Keep
 | 4 | Extract `listConfiguredAgentEntries` and its runtime-list fallback into `agent-config.ts`; migrate all callers and add direct compatibility tests | 143/143 tests, both TS project checks, server build, and `git diff --check` passed. Plugin bundle validation remains blocked by the installed host/API mismatch. | `87be5231` |
 | 5 | Add strict TypeScript checking for every test source; align session-store and UI test doubles with the current SDK contracts | 143/143 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. | `f7152091` |
 | 6 | Define npm release version authority and contract-test plugin manifest version parity; retain independently useful descriptions | 144/144 tests, server/UI/test TypeScript checks, and `git diff --check` passed. | `74e7e4ee` |
-| 7 | Consolidate runtime/factory Provider strategy source selection and migrate tool/operation consumers | 148/148 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. Plugin bundle validation remains host/API-blocked. | Pending |
+| 7 | Consolidate runtime/factory Provider strategy source selection and migrate tool/operation consumers | 148/148 tests, server/UI/test TypeScript checks, server build, and `git diff --check` passed. Plugin bundle validation remains host/API-blocked. | `6054d7d6` |
+| 8 | Enforce an acyclic production module graph and keep Control UI independent of server writers | 149/149 tests, server/UI/test TypeScript checks, and `git diff --check` passed. | Pending |
 
 Server builds and pack previews in batches 1 to 3 did not establish that the manifest's Control UI assets were present. Plugin discovery blocked that check. ACE MCP retrieval of the isolated worktree was denied by tool review; no ACE result was obtained for this batch.
 
