@@ -53,10 +53,14 @@ describe("plugin release metadata", () => {
     );
   });
 
-  it("uses one build-and-validation command at package and CI boundaries", () => {
+  it("uses one isolated build-and-validation command at package and CI boundaries", () => {
     const packageJson = JSON.parse(
       readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
     ) as { scripts: Record<string, string> };
+    const openClawRunner = readFileSync(
+      fileURLToPath(new URL("../scripts/run-openclaw.mjs", import.meta.url)),
+      "utf8",
+    );
     const ciWorkflow = readFileSync(
       fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)),
       "utf8",
@@ -67,6 +71,21 @@ describe("plugin release metadata", () => {
     );
 
     expect(packageJson.scripts["plugin:validate"]).toContain("npm run plugin:build");
+    expect(packageJson.scripts["plugin:build"]).toContain(
+      "node scripts/run-openclaw.mjs build",
+    );
+    expect(packageJson.scripts["plugin:validate"]).toContain(
+      "node scripts/run-openclaw.mjs validate",
+    );
+    expect(openClawRunner).toContain("node_modules', '.bin', 'openclaw'");
+    expect(openClawRunner).toContain("OPENCLAW_STATE_DIR");
+    expect(openClawRunner).toContain("OPENCLAW_CONFIG_PATH");
+    expect(openClawRunner).toContain("mkdtempSync");
+    expect(openClawRunner).toContain(
+      "delete inheritedEnv.OPENCLAW_COMPATIBILITY_HOST_VERSION",
+    );
+    expect(openClawRunner).toContain("delete inheritedEnv.OPENCLAW_PROFILE");
+    expect(openClawRunner).toContain("...inheritedEnv");
     expect(packageJson.scripts.prepublishOnly).toBe("npm run plugin:validate");
     for (const workflow of [ciWorkflow, publishWorkflow]) {
       expect(workflow.match(/run: npm run plugin:validate/g)).toHaveLength(1);

@@ -31,8 +31,8 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.json",
-    "plugin:build": "npm run build && openclaw plugins build --entry ./dist/index.js",
-    "plugin:validate": "npm run plugin:build && openclaw plugins validate --entry ./dist/index.js",
+    "plugin:build": "npm run build && node scripts/run-openclaw.mjs build --entry ./dist/index.js",
+    "plugin:validate": "npm run plugin:build && node scripts/run-openclaw.mjs validate --entry ./dist/index.js",
     "test": "vitest run --config ./vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json && tsc -p tsconfig.test.json",
     "prepublishOnly": "npm run plugin:validate",

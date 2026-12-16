@@ -30,7 +30,7 @@ Priorities are initial hypotheses from the baseline scan and must be revalidated
 ## Tooling and Operations
 
 - [x] Include every Vitest source in strict TypeScript checking and align test doubles with current SDK contracts.
-- [ ] Diagnose why `openclaw plugins validate` loaded a host requiring API 2026.12.9 despite `node_modules/openclaw` reporting 2026.10.10; align the validation host and lockfile without masking a real compatibility failure.
+- [x] Diagnose the OpenClaw validator/API mismatch: npm resolves the lockfile-pinned local CLI (2026.10.10); the warning came from that CLI reading the developer's default `~/.openclaw` state, which contains plugins requiring API 2026.12.9/12.10. Isolated-state validation passed. Build and validate now use the local CLI through `scripts/run-openclaw.mjs` with temporary HOME/config/state and without compatibility-version or profile overrides.
 - [x] Run npm pack/package-boundary, CI and release-contract review; `plugin:validate` is the single build-and-validation workflow gate, `prepublishOnly` uses it too, and package reports are checked for every manifest-declared Control UI asset.
 - [ ] Record module graph, cycle checks, test ownership and all future architecture invariants in CI as those boundaries are established. Current module graph/cycle rules, package metadata checks, and UI ownership invariants have automated tests; continue adding rules when new boundaries are accepted.
 
