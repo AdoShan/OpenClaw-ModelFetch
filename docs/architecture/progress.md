@@ -48,6 +48,10 @@ Before release preparation, the same governance source was built and validated w
 
 The 0.2.12 release candidate on `dev` passed the complete standard checks in the writable main checkout: all three TypeScript projects, 211/211 tests, a clean `npm run plugin:validate`, an npm pack dry-run containing both manifest-declared Control UI assets, and `git diff --check`. The pinned builder reproduced the accepted `f8dd...` UI asset path. No production source changed after the real Gateway/browser acceptance; release preparation updates version metadata, release notes and this evidence record. Local OpenClaw configuration remains valid, with the existing duplicate-source warning identifying the managed archive as the selected copy and the development checkout as ignored.
 
+The first release attempt pushed `bd364213` and tag `v0.2.12`. Main CI passed, while Publish stopped before creating a Release or publishing to npm: npm 12.2.3 emits a package-name-keyed object for `npm pack --json`, and the original checker only read the npm 11 array shape. A local run with npm 12.2.3 confirmed the declared assets were present. Release recovery accepts both shapes, selects this package by name and regression-tests complete, incomplete and wrong-package reports. The failed public tag is retained; the next candidate is 0.2.13.
+
+The 0.2.13 candidate passed 214/214 tests, all TypeScript projects, a clean plugin build/validation and whitespace checks. Actual pack reports from local npm 11.20.0 and temporary npm 12.2.3 both passed the updated asset checker. Production plugin source is unchanged by this release recovery.
+
 ## Decision Queue
 
 - None yet. Product decisions, destructive migrations and external API changes stay queued until supported by runtime evidence and an explicit decision.

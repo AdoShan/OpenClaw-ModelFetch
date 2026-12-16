@@ -7,7 +7,7 @@ import { modelFetchConfigSchema } from "./schemas.js";
 
 const packageMetadata = JSON.parse(
   readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
-) as { version: string };
+) as { name: string; version: string };
 const pluginManifest = JSON.parse(
   readFileSync(fileURLToPath(new URL("../openclaw.plugin.json", import.meta.url)), "utf8"),
 ) as {
@@ -96,7 +96,7 @@ describe("plugin release metadata", () => {
     }
   });
 
-  it("rejects npm package reports that omit a manifest-declared UI asset", () => {
+  it.each(["array", "keyed"])("checks declared UI assets in %s npm reports", (format) => {
     const scriptPath = fileURLToPath(
       new URL("../scripts/assert-package-assets.mjs", import.meta.url),
     );
@@ -106,7 +106,9 @@ describe("plugin release metadata", () => {
       [scriptPath],
       {
         encoding: "utf8",
-        input: JSON.stringify([{ files: files.map((path) => ({ path })) }]),
+        input: JSON.stringify(format === "array"
+          ? [{ name: packageMetadata.name, files: files.map((path) => ({ path })) }]
+          : { [packageMetadata.name]: { files: files.map((path) => ({ path })) } }),
       },
     );
 
@@ -114,5 +116,22 @@ describe("plugin release metadata", () => {
     const missing = runCheck(declaredAssets.slice(1));
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain(declaredAssets[0]);
+  });
+
+  it.each(["array", "keyed"])("rejects %s reports for another package", (format) => {
+    const scriptPath = fileURLToPath(
+      new URL("../scripts/assert-package-assets.mjs", import.meta.url),
+    );
+    const files = [pluginManifest.controlUi.entry, ...pluginManifest.controlUi.styles]
+      .map((path) => ({ path }));
+    const result = spawnSync(process.execPath, [scriptPath], {
+      encoding: "utf8",
+      input: JSON.stringify(format === "array"
+        ? [{ name: "another-package", files }]
+        : { "another-package": { files } }),
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Package is missing manifest Control UI assets");
   });
 });

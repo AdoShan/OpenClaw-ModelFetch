@@ -17,6 +17,7 @@ The host `openclaw plugins build` remains the owner of generated hashed UI paths
 
 - UI assets are built once per explicit workflow validation gate and checked again at the package boundary; npm's publish lifecycle repeats validation immediately before publish.
 - Missing or stale hashed assets fail the host validator; missing package inclusion fails the pack assertion.
+- Package reports support both npm 11 arrays and npm 12 package-name-keyed objects; the checker selects this package by name before inspecting its files.
 - The pack checker is tested with complete and deliberately incomplete file reports.
 - Local authoring commands cannot silently resolve a different global OpenClaw binary or load plugins from the developer's active state directory.
 - `npm pack` still previews package contents and does not publish or mutate the release registry.

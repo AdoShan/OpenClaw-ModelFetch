@@ -3,8 +3,14 @@ import { readFileSync } from "node:fs";
 const manifest = JSON.parse(
   readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"),
 );
+const packageMetadata = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 const report = JSON.parse(readFileSync(0, "utf8"));
-const packagedFiles = new Set(report[0]?.files?.map((file) => file.path) ?? []);
+const packageReport = Array.isArray(report)
+  ? report.find((entry) => entry.name === packageMetadata.name)
+  : report?.[packageMetadata.name];
+const packagedFiles = new Set(packageReport?.files?.map((file) => file.path) ?? []);
 const declaredAssets = [manifest.controlUi?.entry, ...(manifest.controlUi?.styles ?? [])]
   .filter((file) => typeof file === "string");
 const missingAssets = declaredAssets.filter((file) => !packagedFiles.has(file));
