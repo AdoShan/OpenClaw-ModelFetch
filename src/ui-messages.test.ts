@@ -34,15 +34,15 @@ describe("settings UI messages", () => {
 
   it.each([
     [MODEL_FETCH_ERROR_CODES.staleConfirmation,
-      "The model list or filter strategy changed. Preview again before applying."],
+      "The model list or filter strategy changed. The write was canceled; retry apply."],
     [MODEL_FETCH_ERROR_CODES.removalsMismatch,
-      "The deletion list no longer matches the confirmed list; the write was canceled. Preview again."],
+      "The model removal set changed. The write was canceled; retry apply."],
     [MODEL_FETCH_ERROR_CODES.providerChanged,
-      "Provider configuration changed after confirmation; the write was canceled. Preview again."],
+      "Provider configuration changed. The write was canceled; retry apply."],
     [MODEL_FETCH_ERROR_CODES.strategyChanged,
-      "Provider filter strategy changed after confirmation; the write was canceled. Preview again."],
+      "Provider filter strategy changed. The write was canceled; retry apply."],
     [MODEL_FETCH_ERROR_CODES.referencesChanged,
-      "Model references changed after confirmation; the write was canceled. Preview again."],
+      "Model references changed. The write was canceled; retry apply."],
   ])("localizes error code %s independent of the backend message", (code, translated) => {
     const error = Object.assign(new Error("服务端文案可以独立调整"), { code });
     expect(translateBackendError(error, "zh"))

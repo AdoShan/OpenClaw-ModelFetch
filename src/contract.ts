@@ -3,6 +3,7 @@ import {
   applyStrategyInputSchema,
   applyStrategyOutputSchema,
   emptyInputSchema,
+  fetchModelsInputSchema,
   fetchModelsOutputSchema,
   listProvidersOutputSchema,
   modelFetchParameters,
@@ -25,7 +26,7 @@ export const modelFetchContract = defineFeatureContract({
     "models.fetch": {
       kind: "query",
       description: "Fetch a provider's current remote model list without changing OpenClaw config.",
-      input: providerInputSchema,
+      input: fetchModelsInputSchema,
       output: fetchModelsOutputSchema,
     },
     "strategy.save": {

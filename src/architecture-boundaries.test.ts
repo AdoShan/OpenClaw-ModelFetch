@@ -226,7 +226,7 @@ describe("architecture boundaries", () => {
   });
 
   it("uses required session DTO fields from the operation schema", () => {
-    expect(importsName("settings-view.ts", "./schemas.js", "AffectedSession")).toBe(true);
+    expect(importsName("settings-view.ts", "./schemas.js", "AffectedSession")).toBe(false);
     expect(hasLocalTypeAlias("settings-view.ts", ["ApplyPlanWithSessions", "ApplyOutputWithSessions"]))
       .toBe(false);
     expect(hasLocalTypeAlias("settings-view.test.ts", ["ApplyPlanWithSessions", "AffectedSession"]))
@@ -293,7 +293,7 @@ describe("architecture boundaries", () => {
       "buildRewriteCandidates",
       "defaultRewriteChoice",
     ]) {
-      expect(importsName("settings-view.ts", "./reference-review.js", name)).toBe(true);
+      expect(importsName("settings-view.ts", "./reference-review.js", name)).toBe(false);
       expect(hasLocalFunction("settings-view.ts", name)).toBe(false);
       expect(hasLocalFunction("reference-review.ts", name)).toBe(true);
     }
@@ -315,7 +315,10 @@ describe("architecture boundaries", () => {
     for (const name of ["ENGLISH_MESSAGES", "CHINESE_MESSAGES"]) {
       expect(hasLocalVariable("settings-view.ts", name)).toBe(false);
     }
-    expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual(["operation-errors.ts"]);
+    expect((productionModuleGraph().get("ui-messages.ts") ?? [])).toEqual([
+      "model-catalog.ts",
+      "operation-errors.ts",
+    ]);
     expect(importsName("ui-messages.ts", "./operation-errors.js", "MODEL_FETCH_ERROR_CODES"))
       .toBe(true);
   });

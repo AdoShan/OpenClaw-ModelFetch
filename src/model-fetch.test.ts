@@ -173,16 +173,64 @@ describe("agent synchronization", () => {
 });
 
 describe("model merge", () => {
-  it("preserves existing metadata and adds only new selected models", () => {
+  it("preserves existing metadata when remote fields are unspecified", () => {
     const existing = { ...model("same"), name: "Authored name" };
     const merge = mergeModels({
       existing: [existing],
       selected: [model("same"), model("new")],
       filter: {},
     });
-    expect(merge.models.find((row) => row.id === "same")).toBe(existing);
+    expect(merge.models.find((row) => row.id === "same")).toEqual(existing);
     expect(merge.models.map((row) => row.id)).toEqual(["same", "new"]);
-    expect(merge).toMatchObject({ added: 1, unchanged: 1, removed: 0 });
+    expect(merge).toMatchObject({ added: 1, updated: 0, unchanged: 1, removed: 0 });
+  });
+
+  it("updates only fields explicitly supplied by the remote spec", () => {
+    const existing = {
+      ...model("same", "Authored name"),
+      contextWindow: 64_000,
+      maxTokens: 8_192,
+      localExtension: { keep: true },
+    };
+    const merge = mergeModels({
+      existing: [existing],
+      selected: [{
+        ...model("same", "Remote name"),
+        contextWindow: 200_000,
+        specFields: ["name", "contextWindow"],
+      }],
+      filter: {},
+    });
+
+    expect(merge.models[0]).toMatchObject({
+      id: "same",
+      name: "Remote name",
+      contextWindow: 200_000,
+      maxTokens: 8_192,
+      localExtension: { keep: true },
+    });
+    expect(merge.models[0]).not.toHaveProperty("specFields");
+    expect(merge).toMatchObject({ updated: 1, unchanged: 0 });
+  });
+
+  it("updates only the reported price dimensions", () => {
+    const existing = {
+      ...model("same"),
+      cost: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+    };
+    const merge = mergeModels({
+      existing: [existing],
+      selected: [{
+        ...model("same"),
+        cost: { input: 10, output: 0, cacheRead: 0, cacheWrite: 0 },
+        specFields: ["cost"],
+        specCostFields: ["input"],
+      }],
+      filter: {},
+    });
+
+    expect(merge.models[0].cost).toEqual({ input: 10, output: 2, cacheRead: 3, cacheWrite: 4 });
+    expect(merge).toMatchObject({ updated: 1, unchanged: 0 });
   });
 
   it("keeps stale models by default and removes them only with replace", () => {

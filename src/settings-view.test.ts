@@ -8,7 +8,6 @@ import {
 } from "./settings-view.js";
 import { MODEL_FETCH_ERROR_CODES } from "./operation-errors.js";
 import type {
-  AffectedSession,
   ApplyPlan,
   ApplyStrategyOutput,
   FetchModelsOutput,
@@ -66,6 +65,7 @@ function fetchOutput(provider = "openrouter"): FetchModelsOutput {
   return {
     provider,
     fetchedAt: "2026-10-21T06:00:00.000Z",
+    snapshotId: "snapshot-1",
     models:
       provider === "openrouter"
         ? openRouterModels
@@ -97,16 +97,14 @@ function applyOutput(overrides: Partial<ApplyStrategyOutput> = {}): ApplyStrateg
     fetchedAt: "2026-10-21T06:00:00.000Z",
     fetchedCount: 3,
     added: 1,
+    updated: 0,
     unchanged: 1,
     removed: 1,
-    selectedIds: openRouterModels.map((model) => model.id),
-    protectedModels: [],
-    rewrittenReferences: [],
+    selectedCount: openRouterModels.length,
+    protectedCount: 0,
     targetAgents: ["main"],
     syncedAgents: ["main"],
     sessionSelectionResets: 0,
-    resetSessionKeys: [],
-    models: openRouterModels,
     ...overrides,
   };
 }
@@ -126,8 +124,10 @@ function createHarness(locale = "zh-CN") {
   handlers.set("strategy.preview", async () => {
     const preview: PreviewApplyOutput = {
       provider: "openrouter",
-      plan: applyPlan(),
-      models: openRouterModels,
+      plan: {
+        fingerprint: applyPlan().fingerprint,
+        removedIds: applyPlan().removedIds,
+      },
     };
     return preview;
   });
@@ -244,9 +244,18 @@ function modelCheckbox(
 }
 
 function modelBadge(harness: ReturnType<typeof createHarness>, modelId: string) {
-  return [...harness.container.querySelectorAll<HTMLTableRowElement>(".mf-table tbody tr")].find(
+  const row = [...harness.container.querySelectorAll<HTMLTableRowElement>(".mf-table tbody tr")].find(
     (row) => row.querySelector(".mf-model-id")?.textContent === modelId,
-  )?.querySelector<HTMLElement>(".mf-badge");
+  );
+  const badges = row?.querySelectorAll<HTMLElement>(".mf-badge");
+  return badges?.item(badges.length - 1);
+}
+
+function modelBadges(harness: ReturnType<typeof createHarness>, modelId: string) {
+  const row = [...harness.container.querySelectorAll<HTMLTableRowElement>(".mf-table tbody tr")].find(
+    (row) => row.querySelector(".mf-model-id")?.textContent === modelId,
+  );
+  return [...(row?.querySelectorAll<HTMLElement>(".mf-badge") ?? [])].map((badge) => badge.textContent);
 }
 
 afterEach(() => {
@@ -460,125 +469,141 @@ describe("Model Fetch settings view", () => {
     });
   });
 
-  it("lists the exact deletion set before applying replacement", async () => {
+  it("updates the change panel as the filter changes", async () => {
     const harness = createHarness();
     await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
 
-    await vi.waitFor(() => {
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.preview"),
-      ).toBe(true);
-    });
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    expect(
-      [...harness.container.querySelectorAll("#mf-delete-title, [data-ref=deleteTitle]")].length,
-    ).toBeGreaterThan(0);
-    expect(
-      harness.container.querySelector('[data-ref="deleteTitle"]')?.textContent,
-    ).toBe("确认删除 1 个模型");
-    expect(
-      [...harness.container.querySelectorAll("[data-ref=deleteList] code")].map(
-        (node) => node.textContent,
-      ),
-    ).toEqual(["stale/model"]);
-    expect(
-      harness.requests.some((request) => request.actionId === "strategy.apply"),
-    ).toBe(false);
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="remoteCount"]')?.textContent)
+      .toBe("3"));
+    expect(harness.container.querySelector('[data-ref="addedCount"]')?.textContent).toBe("2");
+    expect(harness.container.querySelector('[data-ref="removedCount"]')?.textContent).toBe("1");
+    expect(harness.container.querySelector('[data-ref="changeList"]')?.textContent)
+      .toContain("stale/model");
 
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^openai/gpt-4o$";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    expect(harness.container.querySelector('[data-ref="addedCount"]')?.textContent).toBe("0");
+    expect(harness.container.querySelector('[data-ref="removedCount"]')?.textContent).toBe("1");
+    expect(harness.container.querySelector('[data-ref="changeCount"]')?.textContent).toBe("1");
+  });
+
+  it("shows strategy and config status as separate model tags", async () => {
+    const harness = createHarness();
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    await vi.waitFor(() => {
-      const apply = harness.requests.find(
-        (request) => request.actionId === "strategy.apply",
-      );
-      expect(apply?.payload).toMatchObject({
+
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="remoteCount"]')?.textContent)
+      .toBe("3"));
+    expect(harness.container.querySelector(".mf-table thead")?.textContent)
+      .toContain("策略 / 配置状态");
+    expect(modelBadges(harness, "openai/gpt-4o")).toEqual(["策略选中", "已配置"]);
+    expect(modelBadges(harness, "anthropic/claude")).toEqual(["策略选中", "待添加"]);
+    expect(modelBadges(harness, "stale/model")).toEqual(["未选中", "将移除"]);
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^openai/gpt-4o$";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    expect(modelBadges(harness, "anthropic/claude")).toEqual(["未选中", "未配置"]);
+
+    const whitelist = modelCheckbox(harness, "anthropic/claude")!;
+    whitelist.checked = true;
+    whitelist.dispatchEvent(new harness.window.Event("change", { bubbles: true }));
+    expect(modelBadges(harness, "anthropic/claude")).toEqual(["白名单", "待添加"]);
+  });
+
+  it("does not show a destructive config result while the regex is invalid", async () => {
+    const harness = createHarness();
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="remoteCount"]')?.textContent)
+      .toBe("3"));
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "(";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    expect(modelBadges(harness, "openai/gpt-4o")).toEqual(["等待修正正则", "已配置"]);
+    expect(harness.container.querySelector('[data-ref="removedCount"]')?.textContent).toBe("0");
+  });
+
+  it("marks only removal candidates as retained by reference", async () => {
+    const harness = createHarness();
+    const output = providersOutput();
+    output.providers[0].protectedModels = [
+      { modelId: "openai/gpt-4o", ref: "openrouter/openai/gpt-4o", references: ["agents.defaults.model"] },
+      { modelId: "stale/model", ref: "openrouter/stale/model", references: ["hooks.gmail.model"] },
+    ];
+    harness.handlers.set("providers.list", async () => output);
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="remoteCount"]')?.textContent)
+      .toBe("3"));
+    expect(modelBadges(harness, "openai/gpt-4o")).toEqual(["策略选中", "已配置"]);
+    expect(modelBadges(harness, "stale/model")).toEqual(["未选中", "引用保护"]);
+  });
+
+  it("shows remote spec changes in the panel and model row", async () => {
+    const harness = createHarness();
+    harness.handlers.set("models.fetch", async () => ({
+      provider: "openrouter",
+      fetchedAt: "2026-10-21T06:00:00.000Z",
+      snapshotId: "snapshot-1",
+      models: [
+        { ...openRouterModels[0], contextWindow: 256_000, maxTokens: 64_000,
+          specFields: ["name", "contextWindow", "maxTokens"] },
+        ...openRouterModels.slice(1),
+      ],
+    }));
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="updatedCount"]')?.textContent)
+      .toBe("1"));
+    const changeText = harness.container.querySelector('[data-ref="changeList"]')?.textContent ?? "";
+    expect(changeText).toContain("上下文: 256000");
+    expect(changeText).toContain("最大输出: 64000");
+    expect(changeText).not.toContain("128000");
+    expect(changeText).not.toContain("名称:");
+    expect(modelBadges(harness, "openai/gpt-4o")).toEqual(["策略选中", "规格待更新"]);
+  });
+
+  it("loads every page of a remote model snapshot", async () => {
+    const harness = createHarness();
+    const models = Array.from({ length: 3 }, (_, index) => ({
+      id: `provider/model-${index}`,
+      name: `Model ${index}`,
+    }));
+    harness.handlers.set("models.fetch", async (payload) => {
+      const request = payload as { offset?: number; snapshotId?: string };
+      const offset = request.offset ?? 0;
+      const end = Math.min(offset + 2, models.length);
+      return {
         provider: "openrouter",
-        fingerprint: "a".repeat(64),
-        expectedRemovals: ["stale/model"],
-        targetAgents: ["main"],
-      });
-      expect(apply?.sessionKey).toBe("agent:main:browser");
+        fetchedAt: "2026-10-21T06:00:00.000Z",
+        snapshotId: "snapshot-1",
+        ...(end < models.length ? { nextOffset: end } : {}),
+        models: models.slice(offset, end),
+      };
     });
-  });
-
-  it("keeps a confirmation bound to its preview Provider", async () => {
-    const harness = createHarness();
     await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
 
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const providerSelect = harness.container.querySelector<HTMLSelectElement>(
-      '[data-ref="providerSelect"]',
-    )!;
-    expect(providerSelect.disabled).toBe(true);
-    expect(harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')?.disabled)
-      .toBe(true);
-    const agentTargets = harness.container.querySelectorAll<HTMLInputElement>(
-      '[data-ref="agentTargets"] input[type="checkbox"]',
-    );
-    expect([...agentTargets].every((checkbox) => checkbox.disabled)).toBe(true);
-    const includeRegex = harness.container.querySelector<HTMLInputElement>(
-      '[data-ref="includeRegex"]',
-    )!;
-    includeRegex.value = "changed-after-preview";
-    includeRegex.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
-    const workerTarget = [...agentTargets].find((checkbox) =>
-      checkbox.getAttribute("aria-label")?.includes("worker"),
-    )!;
-    workerTarget.checked = true;
-    workerTarget.dispatchEvent(new harness.window.Event("change", { bubbles: true }));
-    chooseProvider(harness, "ollama");
-    expect(selectedProviderId(harness)).toBe("openrouter");
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    await vi.waitFor(() => {
-      const apply = harness.requests.find((request) => request.actionId === "strategy.apply");
-      expect(apply?.payload).toMatchObject({
-        provider: "openrouter",
-        targetAgents: ["main"],
-      });
-    });
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="remoteCount"]')?.textContent)
+      .toBe("3"));
+    const pages = harness.requests.filter((request) => request.actionId === "models.fetch");
+    expect(pages).toHaveLength(2);
+    expect(pages[1].payload).toEqual({ provider: "openrouter", snapshotId: "snapshot-1", offset: 2 });
   });
 
-  it("releases the Provider selection lock when a confirmation is canceled", async () => {
-    const harness = createHarness();
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    expect(harness.container.querySelector<HTMLSelectElement>('[data-ref="providerSelect"]')?.disabled)
-      .toBe(true);
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="cancelDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    expect(harness.container.querySelector<HTMLSelectElement>('[data-ref="providerSelect"]')?.disabled)
-      .toBe(false);
-    chooseProvider(harness, "ollama");
-    expect(selectedProviderId(harness)).toBe("ollama");
-  });
-
-  it("applies a confirmed deletion on the first click and refreshes the page", async () => {
+  it("applies on the first click without a confirmation dialog and refreshes on success", async () => {
     const harness = createHarness();
     const reload = vi.fn();
     Object.defineProperty(harness.window, "location", {
@@ -586,30 +611,51 @@ describe("Model Fetch settings view", () => {
       value: { reload },
     });
     await mountReady(harness);
-    const applyButton = harness.container.querySelector<HTMLButtonElement>(
-      '[data-ref="applyButton"]',
-    )!;
-    applyButton.dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
 
     await vi.waitFor(() => {
-      expect(
-        harness.requests.filter((request) => request.actionId === "strategy.apply"),
-      ).toHaveLength(1);
-      expect(dialog.hasAttribute("open")).toBe(false);
-      expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent).toBe(
-        "已将 3 个模型写入 OpenRouter，新增 1，删除 1；同步 Agent：main",
-      );
+      expect(harness.requests.filter((request) => request.actionId === "strategy.preview")).toHaveLength(1);
+      expect(harness.requests.filter((request) => request.actionId === "strategy.apply")).toHaveLength(1);
       expect(reload).toHaveBeenCalledTimes(1);
     });
+    expect(harness.container.querySelector('[data-ref="deleteDialog"]')).toBeNull();
+    expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent)
+      .toBe("已将 3 个模型写入 OpenRouter，新增 1，更新 0，删除 1；同步 Agent：main");
+  });
+
+  it("shows reference-protected models and keeps them without asking for rewrites", async () => {
+    const harness = createHarness();
+    const protectedModel = {
+      modelId: "stale/model",
+      ref: "openrouter/stale/model",
+      references: ["agents.defaults.utilityModel", "hooks.gmail.model"],
+    };
+    const providers = providersOutput();
+    providers.providers[0].protectedModels = [protectedModel];
+    harness.handlers.set("providers.list", async () => providers);
+    harness.handlers.set("strategy.preview", async (): Promise<PreviewApplyOutput> => ({
+      provider: "openrouter",
+      plan: { fingerprint: "a".repeat(64), removedIds: [] },
+    }));
+    let finishApply: (() => void) | undefined;
+    harness.handlers.set("strategy.apply", async () => {
+      await new Promise<void>((resolve) => { finishApply = resolve; });
+      return applyOutput({ protectedCount: 1, removed: 0 });
+    });
+    await mountReady(harness);
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="protectedCount"]')?.textContent)
+      .toBe("1"));
+    expect(modelBadges(harness, "stale/model")).toEqual(["未选中", "引用保护"]);
+    expect(modelBadge(harness, "stale/model")?.title).toContain("hooks.gmail.model");
+    finishApply?.();
+    await vi.waitFor(() => expect(harness.requests.some((request) => request.actionId === "strategy.apply"))
+      .toBe(true));
+    const applyRequest = harness.requests.find((request) => request.actionId === "strategy.apply")!;
+    expect(applyRequest.payload).not.toHaveProperty("referenceRewrites");
   });
 
   it("does not refresh the page when applying fails", async () => {
@@ -619,619 +665,27 @@ describe("Model Fetch settings view", () => {
       configurable: true,
       value: { reload },
     });
-    harness.handlers.set("strategy.apply", async () => {
-      throw new Error("apply failed");
-    });
+    harness.handlers.set("strategy.apply", async () => { throw new Error("apply failed"); });
     await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
 
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(harness.container.querySelector('[data-ref="error"]')?.hasAttribute("hidden")).toBe(
-        false,
-      );
-      expect(reload).not.toHaveBeenCalled();
-    });
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="errorText"]')?.textContent)
+      .toBe("apply failed"));
+    expect(reload).not.toHaveBeenCalled();
   });
 
-  it("localizes an apply conflict from its stable code rather than backend copy", async () => {
-    const harness = createHarness("en-US");
-    await mountReady(harness);
-    harness.handlers.set("strategy.apply", async () => {
-      throw Object.assign(new Error("服务端文案已变更"), {
-        code: MODEL_FETCH_ERROR_CODES.referencesChanged,
-      });
-    });
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(harness.container.querySelector('[data-ref="errorText"]')?.textContent)
-        .toBe("Model references changed after confirmation; the write was canceled. Preview again.");
-    });
-  });
-
-  it("keeps other Provider drafts after applying the active Provider", async () => {
+  it("reports session fallback counts after applying", async () => {
     const harness = createHarness();
-    await mountReady(harness);
-
-    chooseProvider(harness, "ollama");
-    await vi.waitFor(() => expect(selectedProviderId(harness)).toBe("ollama"));
-    const include = harness.container.querySelector<HTMLInputElement>(
-      '[data-ref="includeRegex"]',
-    )!;
-    include.value = "^qwen";
-    include.dispatchEvent(new harness.window.Event("blur", { bubbles: false }));
-
-    chooseProvider(harness, "openrouter");
-    await vi.waitFor(() => expect(selectedProviderId(harness)).toBe("openrouter"));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    await vi.waitFor(() =>
-      expect(
-        harness.container
-          .querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')
-          ?.hasAttribute("open"),
-      ).toBe(true),
-    );
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    await vi.waitFor(() =>
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.apply"),
-      ).toBe(true),
-    );
-    await vi.waitFor(() =>
-      expect(harness.container.querySelector('[data-ref="deleteDialog"]')?.hasAttribute("open"))
-        .toBe(false),
-    );
-
-    chooseProvider(harness, "ollama");
-    await vi.waitFor(() => expect(selectedProviderId(harness)).toBe("ollama"));
-    expect(harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')?.value).toBe(
-      "^qwen",
-    );
-  });
-
-  it("shows which references keep a model alive in the delete confirmation", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: [],
-          protectedModels: [
-            {
-              modelId: "stale/model",
-              ref: "openrouter/stale/model",
-              references: ["agents.defaults.utilityModel", "hooks.gmail.model"],
-            },
-          ],
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const referenceNote = harness.container.querySelector<HTMLElement>(
-      '[data-ref="deleteRefs"]',
-    )!;
-    expect(referenceNote.hasAttribute("hidden")).toBe(false);
-    expect(referenceNote.textContent).toContain("openrouter/stale/model");
-    expect(referenceNote.textContent).toContain("agents.defaults.utilityModel");
-    expect(referenceNote.textContent).toContain("hooks.gmail.model");
-    expect(modelBadge(harness, "stale/model")?.textContent).toBe("引用保护");
-    expect(modelBadge(harness, "stale/model")?.title).toContain("hooks.gmail.model");
-  });
-
-  it("offers a rewrite dropdown for each protected model, defaulting to the default model", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: [],
-          protectedModels: [
-            {
-              modelId: "stale/model",
-              ref: "openrouter/stale/model",
-              references: ["agents.defaults.utilityModel"],
-            },
-          ],
-          defaultModelRef: "openrouter/openai/gpt-4o",
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const select = harness.container.querySelector<HTMLSelectElement>(
-      ".mf-reference-select",
-    )!;
-    expect(select).not.toBeNull();
-    const options = [...select.options].map((option) => ({
-      value: option.value,
-      text: option.textContent,
-      selected: option.selected,
-    }));
-    expect(options.map((option) => option.text)).toEqual([
-      "默认模型",
-      "openai/gpt-4o",
-      "anthropic/claude",
-      "openai/text-embedding",
-      "保留该模型",
-    ]);
-    expect(options.find((option) => option.text === "默认模型")?.selected).toBe(true);
-    expect(options.find((option) => option.text === "保留该模型")?.selected).toBe(false);
-  });
-
-  it.each([undefined, "other/default", "openrouter/unselected/model"])(
-    "keeps a protected model when default target %s is not a surviving candidate",
-    async (defaultModelRef) => {
-      const harness = createHarness();
-      harness.handlers.set("strategy.preview", async (): Promise<PreviewApplyOutput> => ({
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: [],
-          protectedModels: [{
-            modelId: "stale/model",
-            ref: "openrouter/stale/model",
-            references: ["agents.defaults.utilityModel"],
-          }],
-          defaultModelRef,
-        }),
-        models: openRouterModels,
-      }));
-      await mountReady(harness);
-      harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-        .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-      const dialog = harness.container.querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')!;
-      await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-      const select = harness.container.querySelector<HTMLSelectElement>(".mf-reference-select")!;
-      expect([...select.options].find((option) => option.textContent === "默认模型")?.disabled)
-        .toBe(true);
-      expect([...select.options].find((option) => option.selected)?.textContent).toBe("保留该模型");
-      harness.container.querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-        .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-      await vi.waitFor(() => {
-        const apply = harness.requests.find((request) => request.actionId === "strategy.apply");
-        expect(apply).toBeDefined();
-        expect((apply!.payload as { referenceRewrites: unknown }).referenceRewrites).toEqual([]);
-      });
-    },
-  );
-
-  it("offers only unique surviving preview models as rewrite targets", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async (): Promise<PreviewApplyOutput> => ({
-      provider: "openrouter",
-      plan: applyPlan({
-        removedIds: ["stale/model"],
-        selectedIds: ["new/model"],
-        protectedModels: [{
-          modelId: "protected/model",
-          ref: "openrouter/protected/model",
-          references: ["hooks.gmail.model"],
-        }],
-      }),
-      models: [
-        { id: "stale/model", name: "Removed" },
-        { id: "unselected/model", name: "Unselected" },
-        { id: "new/model", name: "New" },
-        { id: "protected/model", name: "Protected" },
-        { id: "new/model", name: "Duplicate" },
-      ],
+    harness.handlers.set("strategy.apply", async () => applyOutput({
+      sessionSelectionResets: 2,
     }));
     await mountReady(harness);
     harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
       .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    const dialog = harness.container.querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    const select = harness.container.querySelector<HTMLSelectElement>(".mf-reference-select")!;
-    expect([...select.options].map((option) => option.textContent)).toEqual([
-      "默认模型", "new/model", "protected/model", "保留该模型",
-    ]);
-  });
 
-  it("defaults a protected model to its surviving case variant and submits it", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: ["stale/model"],
-          protectedModels: [
-            {
-              modelId: "MiniMax-M3",
-              ref: "openrouter/MiniMax-M3",
-              references: ["agents.defaults.utilityModel"],
-            },
-          ],
-          selectedIds: ["openai/gpt-4o", "anthropic/claude", "minimax-m3"],
-          defaultModelRef: "openrouter/openai/gpt-4o",
-        }),
-        models: [
-          ...openRouterModels,
-          { id: "MiniMax-M3", name: "MiniMax M3" },
-          { id: "minimax-m3", name: "MiniMax M3" },
-        ],
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const select = harness.container.querySelector<HTMLSelectElement>(
-      ".mf-reference-select",
-    )!;
-    expect([...select.options].find((option) => option.selected)?.textContent).toBe(
-      "minimax-m3",
-    );
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() =>
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.apply"),
-      ).toBe(true),
-    );
-    const apply = harness.requests.find(
-      (request) => request.actionId === "strategy.apply",
-    )!;
-    expect((apply.payload as { referenceRewrites?: unknown }).referenceRewrites).toEqual([
-      {
-        protectedModelId: "MiniMax-M3",
-        targetRef: "openrouter/minimax-m3",
-        useDefaultModel: false,
-      },
-    ]);
-  });
-
-  it("sends the chosen rewrite target with the apply call", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: [],
-          protectedModels: [
-            {
-              modelId: "stale/model",
-              ref: "openrouter/stale/model",
-              references: ["agents.defaults.utilityModel"],
-            },
-          ],
-          defaultModelRef: "openrouter/openai/gpt-4o",
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const select = harness.container.querySelector<HTMLSelectElement>(
-      ".mf-reference-select",
-    )!;
-    const anthropic = [...select.options].find(
-      (option) => option.textContent === "anthropic/claude",
-    )!;
-    anthropic.selected = true;
-    Object.defineProperty(select, "value", {
-      configurable: true,
-      value: "openrouter/anthropic/claude",
-    });
-    select.dispatchEvent(new harness.window.Event("change", { bubbles: true }));
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() =>
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.apply"),
-      ).toBe(true),
-    );
-    const apply = harness.requests.find(
-      (request) => request.actionId === "strategy.apply",
-    )!;
-    expect((apply.payload as { referenceRewrites?: unknown }).referenceRewrites).toEqual([
-      {
-        protectedModelId: "stale/model",
-        targetRef: "openrouter/anthropic/claude",
-        useDefaultModel: false,
-      },
-    ]);
-  });
-
-  it("keeps a protected model when the user explicitly chooses that option", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: [],
-          protectedModels: [
-            {
-              modelId: "stale/model",
-              ref: "openrouter/stale/model",
-              references: ["agents.defaults.utilityModel"],
-            },
-          ],
-          defaultModelRef: "openrouter/openai/gpt-4o",
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const select = harness.container.querySelector<HTMLSelectElement>(
-      ".mf-reference-select",
-    )!;
-    const keep = [...select.options].find(
-      (option) => option.textContent === "保留该模型",
-    )!;
-    Object.defineProperty(select, "value", {
-      configurable: true,
-      value: keep.value,
-    });
-    select.dispatchEvent(new harness.window.Event("change", { bubbles: true }));
-
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() =>
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.apply"),
-      ).toBe(true),
-    );
-    const apply = harness.requests.find(
-      (request) => request.actionId === "strategy.apply",
-    )!;
-    expect((apply.payload as { referenceRewrites?: unknown }).referenceRewrites).toEqual([]);
-  });
-
-  it("explains a removal that only differs from a surviving model by letter case", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          removedIds: ["stale/model"],
-          caseVariants: [
-            { removedId: "stale/model", survivingModelId: "Stale/Model" },
-          ],
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const note = harness.container.querySelector<HTMLElement>(
-      ".mf-delete-item__note",
-    )!;
-    expect(note.textContent).toBe("与 Stale/Model 是同一个模型，仅大小写不同。");
-  });
-
-  it("lists the affected sessions in the delete confirmation", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.preview", async () => {
-      const preview: PreviewApplyOutput = {
-        provider: "openrouter",
-        plan: applyPlan({
-          affectedSessions: [
-            {
-              sessionKey: "agent:main:browser",
-              agentId: "main",
-              label: "浏览器主会话",
-            },
-            {
-              sessionKey: "agent:worker:cli",
-              agentId: "worker",
-              label: "Worker CLI",
-            },
-          ],
-        }),
-        models: openRouterModels,
-      };
-      return preview;
-    });
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const impact = harness.container.querySelector<HTMLElement>(
-      '[data-ref="sessionImpact"]',
-    )!;
-    expect(impact.hasAttribute("hidden")).toBe(false);
-    expect(impact.textContent).toContain("受影响会话");
-    expect(impact.textContent).toContain("浏览器主会话");
-    expect(impact.textContent).toContain("Worker CLI");
-    expect(
-      [...impact.querySelectorAll("code")].map((node) => node.textContent),
-    ).toEqual(["agent:main:browser", "agent:worker:cli"]);
-  });
-
-  it("hides the affected sessions block when no session is affected", async () => {
-    const harness = createHarness();
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-
-    const impact = harness.container.querySelector<HTMLElement>(
-      '[data-ref="sessionImpact"]',
-    )!;
-    expect(impact.hasAttribute("hidden")).toBe(true);
-    expect(impact.textContent?.trim()).toBe("");
-    expect(impact.querySelectorAll("code")).toHaveLength(0);
-  });
-
-  it("reports how many sessions fell back to the default model", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.apply", async () => applyOutput({
-      sessionSelectionResets: 1,
-      resetSessionKeys: ["agent:main:browser"],
-    }));
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent).toContain(
-        "已回落 1 个会话到默认模型",
-      );
-    });
-    expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent).not.toContain(
-      "当前会话已回落到默认模型",
-    );
-  });
-
-  it("omits the session fallback notice when no session was reset", async () => {
-    const harness = createHarness();
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(
-        harness.requests.some((request) => request.actionId === "strategy.apply"),
-      ).toBe(true);
-    });
-    await vi.waitFor(() => {
-      const state = harness.container.querySelector('[data-ref="saveState"]')?.textContent ?? "";
-      expect(state).toContain("已将");
-      expect(state).not.toContain("已回落");
-    });
-  });
-
-  it("reports the session fallback count for multiple sessions", async () => {
-    const harness = createHarness();
-    harness.handlers.set("strategy.apply", async () => applyOutput({
-      sessionSelectionResets: 3,
-      resetSessionKeys: [
-        "agent:main:browser",
-        "agent:main:cli",
-        "agent:worker:cli",
-      ],
-    }));
-    await mountReady(harness);
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-    const dialog = harness.container.querySelector<HTMLDialogElement>(
-      '[data-ref="deleteDialog"]',
-    )!;
-    await vi.waitFor(() => expect(dialog.hasAttribute("open")).toBe(true));
-    harness.container
-      .querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!
-      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
-
-    await vi.waitFor(() => {
-      expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent).toContain(
-        "已回落 3 个会话到默认模型",
-      );
-    });
+    await vi.waitFor(() => expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent)
+      .toContain("已回落 2 个会话到默认模型"));
   });
 
   it("blocks saving and applying when either regex is invalid", async () => {

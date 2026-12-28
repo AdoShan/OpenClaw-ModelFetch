@@ -3,6 +3,7 @@ import {
   MODEL_FETCH_OPERATION_ERROR_MESSAGES,
   type LocalizedModelFetchErrorCode,
 } from "./operation-errors.js";
+import type { ModelCostField, ModelSpecField } from "./model-catalog.js";
 
 export type InterfaceLanguage = "zh" | "en";
 
@@ -20,6 +21,15 @@ export type InterfaceMessages = {
   selected: string;
   configured: string;
   changes: string;
+  changeTitle: string;
+  changeAdded: string;
+  changeUpdated: string;
+  changeRemoved: string;
+  changeProtected: string;
+  changeEmpty: string;
+  changeUpdatedFields: (fields: ModelSpecField[]) => string;
+  specFieldLabel: (field: ModelSpecField) => string;
+  costFieldLabel: (field: ModelCostField) => string;
   notFetched: string;
   recent: string;
   justNow: string;
@@ -65,6 +75,9 @@ export type InterfaceMessages = {
   referenceProtected: string;
   referenceProtectedTitle: (paths: string[]) => string;
   willDelete: string;
+  pendingAdd: string;
+  pendingSpecUpdate: string;
+  notConfigured: string;
   whitelistBadge: string;
   selectedBadge: string;
   unselected: string;
@@ -76,7 +89,7 @@ export type InterfaceMessages = {
   unsavedStrategy: string;
   savedStrategy: string;
   applyingModels: string;
-  previewingModels: string;
+  planningModels: string;
   applyStrategy: string;
   deleteTitle: (count: number) => string;
   deleteDescriptionBase: string;
@@ -100,6 +113,7 @@ export type InterfaceMessages = {
     count: number,
     provider: string,
     added: number,
+    updated: number,
     removed: number,
     suffix: string,
   ) => string;
@@ -124,6 +138,15 @@ const ENGLISH_MESSAGES: InterfaceMessages = {
   selected: "Selected",
   configured: "Configured",
   changes: "Changes",
+  changeTitle: "Pending changes",
+  changeAdded: "Add",
+  changeUpdated: "Update spec",
+  changeRemoved: "Remove",
+  changeProtected: "Retain by reference",
+  changeEmpty: "No model changes",
+  changeUpdatedFields: (fields) => `Updated: ${fields.map((field) => EN_SPEC_FIELDS[field]).join(", ")}`,
+  specFieldLabel: (field) => EN_SPEC_FIELDS[field],
+  costFieldLabel: (field) => EN_COST_FIELDS[field],
   notFetched: "Not fetched",
   recent: "Recently fetched",
   justNow: "Fetched just now",
@@ -166,16 +189,19 @@ const ENGLISH_MESSAGES: InterfaceMessages = {
   tableModelId: "Model ID",
   tableModelName: "Name",
   tableContext: "Context",
-  tableResult: "Filter result",
+  tableResult: "Strategy / config status",
   configuredOnly: (name) => `${name} (configured; not returned remotely)`,
   noMatches: "No matching models",
   waitForRegex: "Waiting for a valid regex",
   referenceProtected: "Reference protected",
   referenceProtectedTitle: (paths) =>
     `Retained because these config paths still reference it: ${paths.join(", ")}`,
-  willDelete: "Will delete",
+  willDelete: "Will remove",
+  pendingAdd: "Pending add",
+  pendingSpecUpdate: "Spec update pending",
+  notConfigured: "Not configured",
   whitelistBadge: "Whitelist",
-  selectedBadge: "Selected",
+  selectedBadge: "Strategy selected",
   unselected: "Unselected",
   configuredBadge: "Configured",
   addToWhitelist: (id) => `Add ${id} to the whitelist`,
@@ -185,7 +211,7 @@ const ENGLISH_MESSAGES: InterfaceMessages = {
   unsavedStrategy: "Unsaved strategy; save it before applying",
   savedStrategy: "Strategy saved; applying fetches remote models again and validates deletions",
   applyingModels: "Applying...",
-  previewingModels: "Previewing...",
+  planningModels: "Fetching latest specs...",
   applyStrategy: "Apply strategy to config",
   deleteTitle: (count) => `Confirm deleting ${count} models`,
   deleteDescriptionBase: "Applying replaces this provider's model list.",
@@ -212,18 +238,34 @@ const ENGLISH_MESSAGES: InterfaceMessages = {
     `Same model as ${other}, differing only in letter case.`,
   sessionNote: (count) =>
     `Affected sessions: the following ${count} sessions will fall back to the default model after applying.`,
-  applyNotice: (count, provider, added, removed, suffix) =>
-    `Wrote ${count} models to ${provider}, added ${added}, removed ${removed}${suffix}`,
+  applyNotice: (count, provider, added, updated, removed, suffix) =>
+    `Wrote ${count} models to ${provider}, added ${added}, updated ${updated}, removed ${removed}${suffix}`,
   syncedAgents: (agents) => `; synced agents: ${agents.join(", ")}`,
   targetAgentsNotUpdated: "; target agents were not updated (they may have no allowlist)",
   protectedCount: (count) => `; reference protection retained ${count} models`,
   resetSessions: (count) => `; reset ${count} sessions to the default model`,
 };
 
+const EN_SPEC_FIELDS: Record<ModelSpecField, string> = {
+  name: "name",
+  reasoning: "reasoning",
+  input: "modalities",
+  cost: "pricing",
+  contextWindow: "context window",
+  maxTokens: "max output",
+};
+
+const EN_COST_FIELDS: Record<ModelCostField, string> = {
+  input: "input price",
+  output: "output price",
+  cacheRead: "cache-read price",
+  cacheWrite: "cache-write price",
+};
+
 const CHINESE_MESSAGES: InterfaceMessages = {
   eyebrow: "模型发现与筛选",
   subhead:
-    "获取远端模型，按 Provider 独立保存筛选策略，再把确认后的模型列表写入 OpenClaw 配置。",
+    "获取远端模型，按 Provider 独立保存筛选策略，再把筛选后的模型列表写入 OpenClaw 配置。",
   provider: "当前 Provider",
   chooseProvider: "选择 Provider",
   connecting: "正在连接",
@@ -235,6 +277,15 @@ const CHINESE_MESSAGES: InterfaceMessages = {
   selected: "已选",
   configured: "已配置",
   changes: "变更",
+  changeTitle: "本次模型变化",
+  changeAdded: "新增",
+  changeUpdated: "规格更新",
+  changeRemoved: "将移除",
+  changeProtected: "引用保留",
+  changeEmpty: "没有模型变化",
+  changeUpdatedFields: (fields) => `更新字段：${fields.map((field) => ZH_SPEC_FIELDS[field]).join("、")}`,
+  specFieldLabel: (field) => ZH_SPEC_FIELDS[field],
+  costFieldLabel: (field) => ZH_COST_FIELDS[field],
   notFetched: "尚未获取",
   recent: "最近获取",
   justNow: "刚刚获取",
@@ -262,7 +313,7 @@ const CHINESE_MESSAGES: InterfaceMessages = {
   removeWhitelist: (id) => `从白名单移除 ${id}`,
   replaceTitle: "默认替换 Provider 模型列表",
   replaceCopy:
-    "应用时会删除未选中的已有模型；仍被 utility、媒体、voice、pdf、embeddedAgent 或 hooks 等配置引用的模型会自动保留。写入前会重新获取远端列表，并逐项校验确认的删除模型。",
+    "应用时会移除未选中的已有模型；仍被 utility、媒体、voice、pdf、embeddedAgent 或 hooks 等配置引用的模型会自动保留。写入前会重新获取远端列表并校验变化。",
   overrideAgents: "覆盖 Agent",
   noAgents: "未检测到可配置的 Agent",
   overrideAgent: (id) => `覆盖 Agent ${id} 的模型 allowlist`,
@@ -275,15 +326,18 @@ const CHINESE_MESSAGES: InterfaceMessages = {
   tableModelId: "模型 ID",
   tableModelName: "名称",
   tableContext: "上下文",
-  tableResult: "筛选结果",
+  tableResult: "策略 / 配置状态",
   configuredOnly: (name) => `${name}（配置中，远端未返回）`,
   noMatches: "没有匹配的模型",
   waitForRegex: "等待修正正则",
   referenceProtected: "引用保护",
   referenceProtectedTitle: (paths) => `仍被以下配置引用，已保留：${paths.join("、")}`,
-  willDelete: "将删除",
+  willDelete: "将移除",
+  pendingAdd: "待添加",
+  pendingSpecUpdate: "规格待更新",
+  notConfigured: "未配置",
   whitelistBadge: "白名单",
-  selectedBadge: "已选择",
+  selectedBadge: "策略选中",
   unselected: "未选中",
   configuredBadge: "已配置",
   addToWhitelist: (id) => `将 ${id} 加入白名单`,
@@ -293,7 +347,7 @@ const CHINESE_MESSAGES: InterfaceMessages = {
   unsavedStrategy: "有未保存的筛选策略，保存后才能应用",
   savedStrategy: "策略已保存；应用时会重新获取远端模型并校验删除项",
   applyingModels: "正在应用...",
-  previewingModels: "正在预览...",
+  planningModels: "正在获取最新规格...",
   applyStrategy: "应用策略到配置",
   deleteTitle: (count) => `确认删除 ${count} 个模型`,
   deleteDescriptionBase: "应用后会替换当前 Provider 的模型列表。",
@@ -314,12 +368,28 @@ const CHINESE_MESSAGES: InterfaceMessages = {
   referenceRewriteHint: (target) => `对该模型的引用将改写为 ${target}。`,
   caseVariantNote: (other) => `与 ${other} 是同一个模型，仅大小写不同。`,
   sessionNote: (count) => `受影响会话：应用后以下 ${count} 个会话会回落到默认模型。`,
-  applyNotice: (count, provider, added, removed, suffix) =>
-    `已将 ${count} 个模型写入 ${provider}，新增 ${added}，删除 ${removed}${suffix}`,
+  applyNotice: (count, provider, added, updated, removed, suffix) =>
+    `已将 ${count} 个模型写入 ${provider}，新增 ${added}，更新 ${updated}，删除 ${removed}${suffix}`,
   syncedAgents: (agents) => `；同步 Agent：${agents.join(", ")}`,
   targetAgentsNotUpdated: "；目标 Agent 未更新（可能未配置 allowlist）",
   protectedCount: (count) => `；引用保护保留 ${count} 个模型`,
   resetSessions: (count) => `；已回落 ${count} 个会话到默认模型`,
+};
+
+const ZH_SPEC_FIELDS: Record<ModelSpecField, string> = {
+  name: "名称",
+  reasoning: "推理能力",
+  input: "输入模态",
+  cost: "价格",
+  contextWindow: "上下文",
+  maxTokens: "最大输出",
+};
+
+const ZH_COST_FIELDS: Record<ModelCostField, string> = {
+  input: "输入价格",
+  output: "输出价格",
+  cacheRead: "缓存读取价格",
+  cacheWrite: "缓存写入价格",
 };
 
 export function messagesFor(language: InterfaceLanguage): InterfaceMessages {
@@ -333,23 +403,23 @@ const OPERATION_ERROR_MESSAGES: Readonly<Record<LocalizedModelFetchErrorCode,
   Readonly<Record<InterfaceLanguage, string>>>> = {
   [MODEL_FETCH_ERROR_CODES.staleConfirmation]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.staleConfirmation],
-    en: "The model list or filter strategy changed. Preview again before applying.",
+    en: "The model list or filter strategy changed. The write was canceled; retry apply.",
   },
   [MODEL_FETCH_ERROR_CODES.removalsMismatch]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.removalsMismatch],
-    en: "The deletion list no longer matches the confirmed list; the write was canceled. Preview again.",
+    en: "The model removal set changed. The write was canceled; retry apply.",
   },
   [MODEL_FETCH_ERROR_CODES.providerChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],
-    en: "Provider configuration changed after confirmation; the write was canceled. Preview again.",
+    en: "Provider configuration changed. The write was canceled; retry apply.",
   },
   [MODEL_FETCH_ERROR_CODES.strategyChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.strategyChanged],
-    en: "Provider filter strategy changed after confirmation; the write was canceled. Preview again.",
+    en: "Provider filter strategy changed. The write was canceled; retry apply.",
   },
   [MODEL_FETCH_ERROR_CODES.referencesChanged]: {
     zh: MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.referencesChanged],
-    en: "Model references changed after confirmation; the write was canceled. Preview again.",
+    en: "Model references changed. The write was canceled; retry apply.",
   },
 };
 

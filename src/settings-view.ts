@@ -4,16 +4,8 @@ import { evaluateModelFilter } from "./filter-policy.js";
 import { createModelFetchFeatureClient } from "./feature-client.js";
 import { interfaceLanguage, messagesFor, translateBackendError } from "./ui-messages.js";
 import type { InterfaceLanguage, InterfaceMessages } from "./ui-messages.js";
-import {
-  buildReferenceRewrites,
-  buildRewriteCandidates,
-  DEFAULT_MODEL_OPTION,
-  defaultRewriteChoice,
-  KEEP_MODEL_OPTION,
-  type RewriteCandidate,
-} from "./reference-review.js";
+import type { ModelCostField, ModelSpecField } from "./model-catalog.js";
 import type {
-  AffectedSession,
   ApplyPlan,
   ApplyStrategyOutput,
   AgentSummary,
@@ -41,15 +33,6 @@ type RemoteState = {
   fetchedAt: string;
 };
 
-type PendingReview = {
-  provider: ProviderSummary;
-  plan: ApplyPlan;
-  targetAgents: string[];
-  rewriteCandidates: RewriteCandidate[];
-  rewriteSelections: Map<string, string>;
-  defaultModelRef?: string;
-};
-
 export type ModelFilterAnalysis = {
   selected: Set<string>;
   error: string;
@@ -58,7 +41,9 @@ export type ModelFilterAnalysis = {
 export type ModelChanges = {
   selected: Set<string>;
   addedIds: string[];
+  updatedIds: string[];
   removedIds: string[];
+  protectedIds: string[];
 };
 
 const PAGE_MARKUP = `
@@ -102,11 +87,6 @@ const PAGE_MARKUP = `
         <span class="mf-stat-label" data-i18n="configured">已配置</span>
         <strong class="mf-stat-value" data-ref="configuredCount">0</strong>
         <small class="mf-stat-note" data-i18n="provider">当前 Provider</small>
-      </div>
-      <div class="mf-stat">
-        <span class="mf-stat-label" data-i18n="changes">变更</span>
-        <strong class="mf-stat-value" data-ref="changeCount">0</strong>
-        <small class="mf-stat-note" data-ref="changeDetail"></small>
       </div>
       <div class="mf-summary-action">
         <button class="mf-button is-small" data-ref="fetchButton" type="button" disabled data-i18n="fetchModels">获取远端模型</button>
@@ -161,6 +141,20 @@ const PAGE_MARKUP = `
       </div>
     </section>
 
+    <section class="mf-change-panel" aria-labelledby="mf-changes-title">
+      <div class="mf-change-head">
+        <h2 class="mf-panel-title" id="mf-changes-title" data-i18n="changeTitle">本次模型变化</h2>
+        <span class="mf-change-live" aria-live="polite" data-ref="changeCount">0</span>
+      </div>
+      <div class="mf-change-summary">
+        <span><strong data-ref="addedCount">0</strong><small data-i18n="changeAdded">新增</small></span>
+        <span><strong data-ref="updatedCount">0</strong><small data-i18n="changeUpdated">规格更新</small></span>
+        <span><strong data-ref="removedCount">0</strong><small data-i18n="changeRemoved">将移除</small></span>
+        <span><strong data-ref="protectedCount">0</strong><small data-i18n="changeProtected">引用保留</small></span>
+      </div>
+      <div class="mf-change-list" data-ref="changeList"></div>
+    </section>
+
     <section class="mf-panel" aria-labelledby="mf-models-title">
       <div class="mf-panel-head">
         <div>
@@ -181,7 +175,7 @@ const PAGE_MARKUP = `
               <th data-i18n="tableModelId">模型 ID</th>
               <th data-i18n="tableModelName">名称</th>
               <th data-i18n="tableContext">上下文</th>
-              <th data-i18n="tableResult">筛选结果</th>
+              <th data-i18n="tableResult">策略 / 配置状态</th>
             </tr>
           </thead>
           <tbody data-ref="modelRows"></tbody>
@@ -197,25 +191,6 @@ const PAGE_MARKUP = `
       </div>
     </footer>
 
-    <dialog class="mf-dialog" data-ref="deleteDialog" aria-labelledby="mf-delete-title">
-      <div class="mf-dialog-head">
-        <h3 id="mf-delete-title" data-ref="deleteTitle">确认删除模型</h3>
-        <p data-ref="deleteDescription"></p>
-      </div>
-      <div class="mf-dialog-body">
-        <p data-ref="confirmRemove" data-i18n="confirmRemove">请确认要移除的模型：</p>
-        <div class="mf-delete-list" data-ref="deleteList"></div>
-        <div class="mf-reference-note" data-ref="deleteRefs" hidden></div>
-        <div class="mf-reference-note" data-ref="sessionImpact" hidden>
-          <p data-ref="sessionImpactTitle"></p>
-          <div data-ref="sessionImpactList"></div>
-        </div>
-      </div>
-      <div class="mf-dialog-actions">
-        <button class="mf-button" data-ref="cancelDelete" type="button" data-i18n="cancel">取消</button>
-        <button class="mf-button is-danger" data-ref="confirmDelete" type="button" data-i18n="confirmApply">确认应用并删除</button>
-      </div>
-    </dialog>
   </div>
 `;
 
@@ -257,8 +232,18 @@ export function computeModelChanges(
   configured: readonly ModelView[],
   filter: ModelFilterConfig,
   language: InterfaceLanguage = "zh",
+  protectedModelIds: readonly string[] = [],
 ): ModelChanges {
   const analysis = analyzeModelFilter(models, filter, language);
+  if (analysis.error) {
+    return {
+      selected: new Set(),
+      addedIds: [],
+      updatedIds: [],
+      removedIds: [],
+      protectedIds: [],
+    };
+  }
   const configuredIds = configured.map((model) => model.id);
   const configuredSet = new Set(configuredIds);
   const finalSelected = new Set(analysis.selected);
@@ -266,11 +251,54 @@ export function computeModelChanges(
     if (configuredSet.has(id)) finalSelected.add(id);
   }
 
+  const remoteById = new Map(models.map((model) => [model.id, model]));
+  const configuredById = new Map(configured.map((model) => [model.id, model]));
+  const updatedIds = [...analysis.selected].filter((id) => {
+    const remote = remoteById.get(id);
+    const current = configuredById.get(id);
+    return Boolean(remote && current && changedSpecFields(remote, current).length > 0);
+  });
+  const removalCandidates = configuredIds.filter((id) => !finalSelected.has(id));
+  const protectedSet = new Set(protectedModelIds);
+  const protectedIds = removalCandidates.filter((id) => protectedSet.has(id));
+
   return {
     selected: finalSelected,
     addedIds: [...analysis.selected].filter((id) => !configuredSet.has(id)),
-    removedIds: configuredIds.filter((id) => !finalSelected.has(id)),
+    updatedIds,
+    removedIds: removalCandidates.filter((id) => !protectedSet.has(id)),
+    protectedIds,
   };
+}
+
+function sameSpecValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((value, index) => sameSpecValue(value, right[index]));
+  }
+  if (
+    typeof left === "object" && left !== null &&
+    typeof right === "object" && right !== null
+  ) {
+    const leftRecord = left as Record<string, unknown>;
+    const rightRecord = right as Record<string, unknown>;
+    const keys = Object.keys(leftRecord).sort();
+    const rightKeys = Object.keys(rightRecord).sort();
+    return keys.length === rightKeys.length && keys.every(
+      (key, index) => key === rightKeys[index] && sameSpecValue(leftRecord[key], rightRecord[key]),
+    );
+  }
+  return false;
+}
+
+function changedSpecFields(remote: ModelView, current: ModelView): ModelSpecField[] {
+  return (remote.specFields ?? []).filter((field) => {
+    if (field !== "cost") return !sameSpecValue(remote[field], current[field]);
+    const costFields = remote.specCostFields ?? ["input", "output", "cacheRead", "cacheWrite"];
+    return costFields.some((costField) =>
+      !sameSpecValue(remote.cost?.[costField], current.cost?.[costField]),
+    );
+  });
 }
 
 function combineModelRows(
@@ -324,12 +352,11 @@ export function mountModelFetchSettings(
   let search = "";
   let fetching = false;
   let saving = false;
-  let previewing = false;
+  let planning = false;
   let applying = false;
   let loading = true;
   let error = "";
   let notice = "";
-  let pendingReview: PendingReview | null = null;
   const protections = new Map<string, ProtectedModel[]>();
 
   container.replaceChildren();
@@ -351,7 +378,11 @@ export function mountModelFetchSettings(
     selectedCount: page.querySelector<HTMLElement>('[data-ref="selectedCount"]')!,
     configuredCount: page.querySelector<HTMLElement>('[data-ref="configuredCount"]')!,
     changeCount: page.querySelector<HTMLElement>('[data-ref="changeCount"]')!,
-    changeDetail: page.querySelector<HTMLElement>('[data-ref="changeDetail"]')!,
+    addedCount: page.querySelector<HTMLElement>('[data-ref="addedCount"]')!,
+    updatedCount: page.querySelector<HTMLElement>('[data-ref="updatedCount"]')!,
+    removedCount: page.querySelector<HTMLElement>('[data-ref="removedCount"]')!,
+    protectedCount: page.querySelector<HTMLElement>('[data-ref="protectedCount"]')!,
+    changeList: page.querySelector<HTMLElement>('[data-ref="changeList"]')!,
     fetchButton: page.querySelector<HTMLButtonElement>('[data-ref="fetchButton"]')!,
     saveButton: page.querySelector<HTMLButtonElement>('[data-ref="saveButton"]')!,
     includeRegex: page.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!,
@@ -367,17 +398,6 @@ export function mountModelFetchSettings(
     empty: page.querySelector<HTMLElement>('[data-ref="empty"]')!,
     saveState: page.querySelector<HTMLElement>('[data-ref="saveState"]')!,
     applyButton: page.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!,
-    deleteDialog: page.querySelector<HTMLDialogElement>('[data-ref="deleteDialog"]')!,
-    deleteTitle: page.querySelector<HTMLElement>('[data-ref="deleteTitle"]')!,
-    deleteDescription: page.querySelector<HTMLElement>('[data-ref="deleteDescription"]')!,
-    deleteList: page.querySelector<HTMLElement>('[data-ref="deleteList"]')!,
-    confirmRemove: page.querySelector<HTMLElement>('[data-ref="confirmRemove"]')!,
-    deleteRefs: page.querySelector<HTMLElement>('[data-ref="deleteRefs"]')!,
-    sessionImpact: page.querySelector<HTMLElement>('[data-ref="sessionImpact"]')!,
-    sessionImpactTitle: page.querySelector<HTMLElement>('[data-ref="sessionImpactTitle"]')!,
-    sessionImpactList: page.querySelector<HTMLElement>('[data-ref="sessionImpactList"]')!,
-    cancelDelete: page.querySelector<HTMLButtonElement>('[data-ref="cancelDelete"]')!,
-    confirmDelete: page.querySelector<HTMLButtonElement>('[data-ref="confirmDelete"]')!,
   };
 
   function applyStaticTexts() {
@@ -399,9 +419,6 @@ export function mountModelFetchSettings(
     refs.fetchButton.textContent = m.fetchModels;
     refs.saveButton.textContent = m.saveStrategy;
     refs.applyButton.textContent = m.applyStrategy;
-    refs.cancelDelete.textContent = m.cancel;
-    refs.confirmDelete.textContent = m.confirmApply;
-    refs.deleteDescription.textContent = m.deleteDescriptionBase;
     refs.empty.textContent = m.noMatches;
   }
 
@@ -442,8 +459,7 @@ export function mountModelFetchSettings(
       refs.providerSelect.append(option);
     }
     refs.providerSelect.disabled =
-      providers.length === 0 || loading || fetching || saving || previewing || applying ||
-      pendingReview !== null;
+      providers.length === 0 || loading || fetching || saving || planning || applying;
   }
 
   function updateRegexNotes(analysis: ModelFilterAnalysis) {
@@ -454,8 +470,8 @@ export function mountModelFetchSettings(
     const excludeError = Boolean(excludeRegexAnalysis.error);
     refs.includeRegex.setAttribute("aria-invalid", String(includeError));
     refs.excludeRegex.setAttribute("aria-invalid", String(excludeError));
-    refs.includeRegex.disabled = pendingReview !== null;
-    refs.excludeRegex.disabled = pendingReview !== null;
+    refs.includeRegex.disabled = saving || planning || applying;
+    refs.excludeRegex.disabled = saving || planning || applying;
     refs.includeNote.textContent =
       includeError ? includeRegexAnalysis.error : m.includeNote;
     refs.excludeNote.textContent =
@@ -491,11 +507,11 @@ export function mountModelFetchSettings(
       label.textContent = id;
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.disabled = pendingReview !== null;
+      remove.disabled = saving || planning || applying;
       remove.setAttribute("aria-label", m.removeWhitelist(id));
       remove.textContent = "×";
       remove.addEventListener("click", () => {
-        if (pendingReview) return;
+        if (saving || planning || applying) return;
         const current = currentDraft();
         if (!current) return;
         current.filter = {
@@ -533,10 +549,10 @@ export function mountModelFetchSettings(
       checkbox.type = "checkbox";
       checkbox.className = "mf-model-check";
       checkbox.checked = selected.has(agent.id);
-      checkbox.disabled = loading || saving || previewing || applying || pendingReview !== null;
+      checkbox.disabled = loading || saving || planning || applying;
       checkbox.setAttribute("aria-label", m.overrideAgent(agent.id));
       checkbox.addEventListener("change", () => {
-        if (pendingReview) return;
+        if (saving || planning || applying) return;
         const current = currentDraft();
         if (!current) return;
         const next = new Set(current.targetAgents);
@@ -557,10 +573,81 @@ export function mountModelFetchSettings(
     }
   }
 
+  function formatSpecValue(value: unknown): string {
+    if (Array.isArray(value)) return value.join(", ");
+    if (typeof value === "object" && value !== null) return JSON.stringify(value);
+    return value === undefined ? "-" : String(value);
+  }
+
+  function renderChangeList(
+    changes: ModelChanges,
+    remoteModels: readonly ModelView[],
+    configuredModels: readonly ModelView[],
+  ) {
+    refs.addedCount.textContent = String(changes.addedIds.length);
+    refs.updatedCount.textContent = String(changes.updatedIds.length);
+    refs.removedCount.textContent = String(changes.removedIds.length);
+    refs.protectedCount.textContent = String(changes.protectedIds.length);
+    refs.changeCount.textContent = String(
+      changes.addedIds.length + changes.updatedIds.length + changes.removedIds.length,
+    );
+    refs.changeList.replaceChildren();
+
+    const appendItem = (kind: string, id: string, detail = "") => {
+      const item = document.createElement("div");
+      item.className = "mf-change-item";
+      const status = document.createElement("span");
+      status.className = "mf-change-kind";
+      status.textContent = kind;
+      const modelId = document.createElement("code");
+      modelId.textContent = id;
+      item.append(status, modelId);
+      if (detail) {
+        const value = document.createElement("span");
+        value.className = "mf-change-detail";
+        value.textContent = detail;
+        item.append(value);
+      }
+      refs.changeList.append(item);
+    };
+
+    for (const id of changes.addedIds) appendItem(m.changeAdded, id);
+    for (const id of changes.updatedIds) {
+      const remote = remoteModels.find((model) => model.id === id);
+      const current = configuredModels.find((model) => model.id === id);
+      const fields = remote && current ? changedSpecFields(remote, current) : [];
+      const detail = fields.flatMap((field) => {
+        if (field !== "cost" || !remote || !current) {
+          return [`${m.specFieldLabel(field)}: ${formatSpecValue(remote?.[field])}`];
+        }
+        const costFields = remote.specCostFields ?? ["input", "output", "cacheRead", "cacheWrite"];
+        return costFields
+          .filter((costField) => !sameSpecValue(remote.cost?.[costField], current.cost?.[costField]))
+          .map((costField: ModelCostField) =>
+            `${m.costFieldLabel(costField)}: ${formatSpecValue(remote.cost?.[costField])}`,
+          );
+      }).join("; ");
+      appendItem(m.changeUpdated, id, detail);
+    }
+    for (const id of changes.removedIds) appendItem(m.changeRemoved, id);
+    for (const id of changes.protectedIds) appendItem(m.changeProtected, id);
+
+    if (refs.changeList.childElementCount === 0) {
+      const empty = document.createElement("p");
+      empty.className = "mf-change-empty";
+      empty.textContent = m.changeEmpty;
+      refs.changeList.append(empty);
+    }
+  }
+
   function renderRows(
     rows: ModelRow[],
+    configuredIds: Set<string>,
     selected: Set<string>,
+    addedIds: string[],
+    updatedIds: string[],
     removedIds: string[],
+    protectedIds: string[],
     regexError: string,
     manualSet: Set<string>,
     protectedRefs: Map<string, string[]>,
@@ -573,6 +660,9 @@ export function mountModelFetchSettings(
     });
     refs.empty.hidden = visible.length !== 0;
     const removed = new Set(removedIds);
+    const protectedSet = new Set(protectedIds);
+    const added = new Set(addedIds);
+    const updated = new Set(updatedIds);
     const remote = remotes.get(currentId);
 
     for (const model of visible) {
@@ -584,10 +674,10 @@ export function mountModelFetchSettings(
       checkbox.type = "checkbox";
       checkbox.className = "mf-model-check";
       checkbox.checked = manualSet.has(model.id);
-      checkbox.disabled = !remote || fetching || loading || pendingReview !== null;
+      checkbox.disabled = !remote || fetching || loading || saving || planning || applying;
       checkbox.setAttribute("aria-label", m.addToWhitelist(model.id));
       checkbox.addEventListener("change", () => {
-        if (pendingReview) return;
+        if (saving || planning || applying) return;
         const current = currentDraft();
         if (!current) return;
         const nextIds = new Set(current.filter.manualIds ?? []);
@@ -617,29 +707,45 @@ export function mountModelFetchSettings(
       contextCell.textContent = formatContext(model.contextWindow, language);
 
       const resultCell = document.createElement("td");
-      const badge = document.createElement("span");
-      badge.className = "mf-badge";
+      const statusList = document.createElement("div");
+      statusList.className = "mf-status-list";
+      const strategyBadge = document.createElement("span");
+      strategyBadge.className = "mf-badge";
       if (regexError && model.remote) {
-        badge.classList.add("is-removed");
-        badge.textContent = m.waitForRegex;
-      } else if (protectedRefs.has(model.id)) {
-        badge.classList.add("is-protected");
-        badge.textContent = m.referenceProtected;
-        badge.title = m.referenceProtectedTitle(protectedRefs.get(model.id) ?? []);
-      } else if (removed.has(model.id)) {
-        badge.classList.add("is-removed");
-        badge.textContent = m.willDelete;
+        strategyBadge.classList.add("is-status-invalid");
+        strategyBadge.textContent = m.waitForRegex;
       } else if (manualSet.has(model.id)) {
-        badge.classList.add("is-manual");
-        badge.textContent = m.whitelistBadge;
+        strategyBadge.classList.add("is-manual");
+        strategyBadge.textContent = m.whitelistBadge;
       } else if (selected.has(model.id)) {
-        badge.classList.add("is-selected");
-        badge.textContent = m.selectedBadge;
+        strategyBadge.classList.add("is-selected");
+        strategyBadge.textContent = m.selectedBadge;
       } else {
-        badge.classList.add("is-muted");
-        badge.textContent = model.remote ? m.unselected : m.configuredBadge;
+        strategyBadge.classList.add("is-muted");
+        strategyBadge.textContent = m.unselected;
       }
-      resultCell.append(badge);
+
+      const configBadge = document.createElement("span");
+      configBadge.className = "mf-badge";
+      if (protectedSet.has(model.id)) {
+        configBadge.classList.add("is-protected");
+        configBadge.textContent = m.referenceProtected;
+        configBadge.title = m.referenceProtectedTitle(protectedRefs.get(model.id) ?? []);
+      } else if (removed.has(model.id)) {
+        configBadge.classList.add("is-removed");
+        configBadge.textContent = m.willDelete;
+      } else if (added.has(model.id)) {
+        configBadge.classList.add("is-added");
+        configBadge.textContent = m.pendingAdd;
+      } else if (updated.has(model.id)) {
+        configBadge.classList.add("is-updated");
+        configBadge.textContent = m.pendingSpecUpdate;
+      } else {
+        configBadge.classList.add("is-muted");
+        configBadge.textContent = configuredIds.has(model.id) ? m.configuredBadge : m.notConfigured;
+      }
+      statusList.append(strategyBadge, configBadge);
+      resultCell.append(statusList);
 
       row.append(checkCell, idCell, nameCell, contextCell, resultCell);
       refs.modelRows.append(row);
@@ -650,8 +756,7 @@ export function mountModelFetchSettings(
     const connected = context.host.connection.connected;
     const hasProvider = Boolean(selectedProvider());
     refs.fetchButton.disabled =
-      !connected || !hasProvider || loading || fetching || saving || previewing || applying ||
-      pendingReview !== null;
+      !connected || !hasProvider || loading || fetching || saving || planning || applying;
     refs.fetchButton.textContent = fetching ? m.fetchingModels : m.fetchModels;
     refs.saveButton.disabled =
       !connected ||
@@ -659,9 +764,8 @@ export function mountModelFetchSettings(
       !draft?.dirty ||
       Boolean(regexError) ||
       saving ||
-      previewing ||
-      applying ||
-      pendingReview !== null;
+      planning ||
+      applying;
     refs.applyButton.disabled =
       !connected ||
       !hasProvider ||
@@ -671,16 +775,13 @@ export function mountModelFetchSettings(
       Boolean(regexError) ||
       fetching ||
       saving ||
-      previewing ||
-      applying ||
-      pendingReview !== null;
+      planning ||
+      applying;
     refs.applyButton.textContent = applying
       ? m.applyingModels
-      : previewing
-        ? m.previewingModels
+      : planning
+        ? m.planningModels
         : m.applyStrategy;
-    refs.confirmDelete.disabled = applying;
-    refs.cancelDelete.disabled = applying;
   }
 
   function render() {
@@ -692,11 +793,21 @@ export function mountModelFetchSettings(
     const configuredModels = provider?.configuredModels ?? [];
     const analysis = analyzeModelFilter(remoteModels, filter, language);
     const changes = remote
-      ? computeModelChanges(remoteModels, configuredModels, filter, language)
+      ? computeModelChanges(
+          remoteModels,
+          configuredModels,
+          filter,
+          language,
+          (protections.get(currentId) ?? provider?.protectedModels ?? [])
+            .map((entry) => entry.modelId),
+        )
       : {
           selected: new Set<string>(),
           addedIds: [],
+          updatedIds: [],
           removedIds: [],
+          protectedIds: (protections.get(currentId) ?? provider?.protectedModels ?? [])
+            .map((entry) => entry.modelId),
         };
     const rows = combineModelRows(
       remoteModels.length > 0 ? remoteModels : configuredModels,
@@ -710,9 +821,7 @@ export function mountModelFetchSettings(
     refs.fetchAge.textContent = formatAge(remote?.fetchedAt, m);
     refs.selectedCount.textContent = String(changes.selected.size);
     refs.configuredCount.textContent = String(configuredModels.length);
-    refs.changeCount.textContent = String(changes.addedIds.length + changes.removedIds.length);
-    refs.changeDetail.textContent =
-      `${m.addedShort} ${changes.addedIds.length} · ${m.removedShort} ${changes.removedIds.length}`;
+    renderChangeList(changes, remoteModels, configuredModels);
     updateRegexNotes(analysis);
     renderWhitelist(filter);
     renderAgentTargets(draft);
@@ -722,8 +831,12 @@ export function mountModelFetchSettings(
     }
     renderRows(
       rows,
+      new Set(configuredModels.map((model) => model.id)),
       changes.selected,
+      changes.addedIds,
+      changes.updatedIds,
       changes.removedIds,
+      changes.protectedIds,
       analysis.error,
       manualIds(filter),
       protectedRefs,
@@ -755,6 +868,7 @@ export function mountModelFetchSettings(
     providers = output.providers;
     agents = output.agents;
     for (const provider of providers) {
+      protections.set(provider.id, provider.protectedModels ?? []);
       if (initializeDrafts || !drafts.has(provider.id)) {
         drafts.set(provider.id, {
           filter: cloneFilter(provider.filter),
@@ -770,7 +884,7 @@ export function mountModelFetchSettings(
 
   async function fetchRemote() {
     const provider = selectedProvider();
-    if (pendingReview || !provider || fetching || !context.host.connection.connected) return;
+    if (!provider || fetching || !context.host.connection.connected) return;
     const providerId = provider.id;
     const requestGeneration = ++generation;
     fetching = true;
@@ -778,13 +892,28 @@ export function mountModelFetchSettings(
     notice = "";
     render();
     try {
-      const output: FetchModelsOutput = await feature.invoke("models.fetch", {
-        provider: providerId,
-      });
-      if (disposed || context.signal.aborted || requestGeneration !== generation) return;
+      let snapshotId: string | undefined;
+      let offset = 0;
+      let fetchedAt = "";
+      const models: ModelView[] = [];
+      while (true) {
+        const output: FetchModelsOutput = await feature.invoke("models.fetch", {
+          provider: providerId,
+          ...(snapshotId ? { snapshotId, offset } : {}),
+        });
+        if (disposed || context.signal.aborted || requestGeneration !== generation) return;
+        snapshotId = output.snapshotId;
+        fetchedAt = output.fetchedAt;
+        models.push(...output.models);
+        if (output.nextOffset === undefined) break;
+        if (output.nextOffset <= offset) {
+          throw new Error("The remote model list returned an invalid page cursor.");
+        }
+        offset = output.nextOffset;
+      }
       remotes.set(providerId, {
-        models: output.models,
-        fetchedAt: output.fetchedAt,
+        models,
+        fetchedAt,
       });
     } catch (cause) {
       if (requestGeneration === generation) setError(cause);
@@ -815,7 +944,7 @@ export function mountModelFetchSettings(
   }
 
   async function switchProvider(providerId: string) {
-    if (pendingReview || providerId === currentId) {
+    if (providerId === currentId) {
       render();
       return;
     }
@@ -831,7 +960,7 @@ export function mountModelFetchSettings(
   async function save() {
     const provider = selectedProvider();
     const draft = currentDraft();
-    if (pendingReview || !provider || !draft || saving) return;
+    if (!provider || !draft || saving) return;
     if (analyzeModelFilter([], draft.filter, language).error) return;
     saving = true;
     error = "";
@@ -860,119 +989,12 @@ export function mountModelFetchSettings(
     }
   }
 
-  function openDeleteDialog() {
-    if (typeof refs.deleteDialog.showModal === "function") {
-      if (!refs.deleteDialog.open) refs.deleteDialog.showModal();
-    } else {
-      refs.deleteDialog.setAttribute("open", "");
-    }
-  }
-
-  function closeDeleteDialog() {
+  async function applyPlan(
+    provider: ProviderSummary,
+    plan: Pick<ApplyPlan, "fingerprint" | "removedIds">,
+    targetAgents: string[],
+  ) {
     if (applying) return;
-    pendingReview = null;
-    render();
-    if (typeof refs.deleteDialog.close === "function" && refs.deleteDialog.open) {
-      refs.deleteDialog.close();
-    } else {
-      refs.deleteDialog.removeAttribute("open");
-    }
-  }
-
-  function renderDeleteReferences(entries: ProtectedModel[], review: PendingReview) {
-    refs.deleteRefs.replaceChildren();
-    refs.deleteRefs.hidden = entries.length === 0;
-    if (entries.length === 0) return;
-
-    const heading = document.createElement("p");
-    heading.textContent = m.referenceNote(entries.length);
-    refs.deleteRefs.append(heading);
-
-    for (const entry of entries) {
-      const row = document.createElement("div");
-      row.className = "mf-reference-item";
-      const ref = document.createElement("code");
-      ref.textContent = entry.ref;
-      const paths = document.createElement("span");
-      paths.textContent =
-        language === "en" ? entry.references.join(", ") : entry.references.join("、");
-      const details = document.createElement("div");
-      details.className = "mf-reference-details";
-      details.append(ref, paths);
-      row.append(details);
-
-      const select = document.createElement("select");
-      select.className = "mf-select mf-reference-select";
-      select.setAttribute("aria-label", m.referenceRewriteLabel);
-      select.setAttribute("data-model-id", entry.modelId);
-
-      const defaultOption = document.createElement("option");
-      defaultOption.value = DEFAULT_MODEL_OPTION;
-      defaultOption.textContent = m.referenceRewriteDefault;
-      defaultOption.disabled =
-        !review.defaultModelRef ||
-        !review.rewriteCandidates.some(
-          (candidate) => candidate.ref === review.defaultModelRef,
-        );
-      select.append(defaultOption);
-
-      for (const candidate of review.rewriteCandidates) {
-        const option = document.createElement("option");
-        option.value = candidate.ref;
-        option.textContent = candidate.label;
-        select.append(option);
-      }
-
-      const keepOption = document.createElement("option");
-      keepOption.value = KEEP_MODEL_OPTION;
-      keepOption.textContent = m.referenceRewriteKeep;
-      select.append(keepOption);
-
-      // Prefer a safe case-variant or default-model rewrite, otherwise keep
-      // the protected model selected so applying cannot create a dangling
-      // reference by accident.
-      const chosen = review.rewriteSelections.get(entry.modelId);
-      const selectedValue = chosen ?? defaultRewriteChoice(
-        entry,
-        review.rewriteCandidates,
-        review.defaultModelRef,
-      );
-      for (const option of select.options) {
-        if (option.value === selectedValue) option.selected = true;
-      }
-      select.addEventListener("change", () => {
-        review.rewriteSelections.set(entry.modelId, select.value);
-      });
-
-      row.append(select);
-      refs.deleteRefs.append(row);
-    }
-  }
-
-  function renderAffectedSessions(entries: AffectedSession[]) {
-    refs.sessionImpactList.replaceChildren();
-    refs.sessionImpact.hidden = entries.length === 0;
-    refs.sessionImpactTitle.textContent = "";
-    if (entries.length === 0) return;
-
-    refs.sessionImpactTitle.textContent = m.sessionNote(entries.length);
-    for (const entry of entries) {
-      const row = document.createElement("div");
-      row.className = "mf-reference-item";
-      const label = document.createElement("span");
-      const readable = entry.label.trim();
-      label.textContent =
-        readable.length > 0 ? readable : entry.agentId.trim() || entry.sessionKey;
-      const key = document.createElement("code");
-      key.textContent = entry.sessionKey;
-      row.append(label, key);
-      refs.sessionImpactList.append(row);
-    }
-  }
-
-  async function applyPlan(review: PendingReview) {
-    if (applying) return;
-    const { provider, plan } = review;
     applying = true;
     let reloadAfterApply = false;
     error = "";
@@ -984,24 +1006,12 @@ export function mountModelFetchSettings(
           provider: provider.id,
           fingerprint: plan.fingerprint,
           expectedRemovals: plan.removedIds,
-          referenceRewrites: buildReferenceRewrites(
-            plan.protectedModels,
-            review.rewriteSelections,
-            review.rewriteCandidates,
-            review.defaultModelRef,
-          ),
-          targetAgents: review.targetAgents,
+          targetAgents,
         },
         {
           sessionKey: context.host.sessions.selectedKey || undefined,
         });
       if (disposed || context.signal.aborted) return;
-      remotes.set(provider.id, {
-        models: output.models,
-        fetchedAt: output.fetchedAt,
-      });
-      const protectedModels = output.protectedModels;
-      protections.set(provider.id, protectedModels);
       await refreshProviders(false);
       const syncedSuffix =
         output.syncedAgents.length > 0
@@ -1010,33 +1020,22 @@ export function mountModelFetchSettings(
             ? m.targetAgentsNotUpdated
             : "";
       const protectedSuffix =
-        protectedModels.length > 0 ? m.protectedCount(protectedModels.length) : "";
+        output.protectedCount > 0 ? m.protectedCount(output.protectedCount) : "";
       const resetCount = output.sessionSelectionResets;
       const sessionSuffix = resetCount > 0 ? m.resetSessions(resetCount) : "";
       setNotice(
         m.applyNotice(
-          output.selectedIds.length,
+          output.selectedCount,
           provider.label,
           output.added,
+          output.updated,
           output.removed,
           `${syncedSuffix}${protectedSuffix}${sessionSuffix}`,
         ),
       );
-      pendingReview = null;
-      if (typeof refs.deleteDialog.close === "function" && refs.deleteDialog.open) {
-        refs.deleteDialog.close();
-      } else {
-        refs.deleteDialog.removeAttribute("open");
-      }
       reloadAfterApply = output.persisted;
     } catch (cause) {
       setError(cause);
-      pendingReview = null;
-      if (typeof refs.deleteDialog.close === "function" && refs.deleteDialog.open) {
-        refs.deleteDialog.close();
-      } else {
-        refs.deleteDialog.removeAttribute("open");
-      }
     } finally {
       applying = false;
       render();
@@ -1046,12 +1045,12 @@ export function mountModelFetchSettings(
     }
   }
 
-  async function previewAndApply() {
+  async function applyLatestChanges() {
     const provider = selectedProvider();
     const draft = currentDraft();
-    if (pendingReview || !provider || !draft || draft.dirty || previewing || applying) return;
+    if (!provider || !draft || draft.dirty || planning || applying) return;
     if (analyzeModelFilter([], draft.filter, language).error) return;
-    previewing = true;
+    planning = true;
     error = "";
     notice = "";
     render();
@@ -1060,88 +1059,18 @@ export function mountModelFetchSettings(
         provider: provider.id,
       });
       if (disposed || context.signal.aborted) return;
-      const hasDirectRemovals = output.plan.removedIds.length > 0;
-      const protectedModels = output.plan.protectedModels;
-      remotes.set(provider.id, {
-        models: output.models,
-        fetchedAt: output.plan.fetchedAt,
-      });
-      if (!hasDirectRemovals && protectedModels.length === 0) {
-        await applyPlan({
-          provider,
-          plan: output.plan,
-          targetAgents: [...draft.targetAgents],
-          rewriteCandidates: [],
-          rewriteSelections: new Map(),
-          defaultModelRef: output.plan.defaultModelRef,
-        });
-        return;
-      }
-
-      const rewriteCandidates = buildRewriteCandidates(
-        provider.id,
-        output.plan,
-        output.models,
-      );
-      const review: PendingReview = {
-        provider,
-        plan: output.plan,
-        targetAgents: [...draft.targetAgents],
-        rewriteCandidates,
-        rewriteSelections: new Map(),
-        defaultModelRef: output.plan.defaultModelRef,
-      };
-      pendingReview = review;
-      const caseVariants = output.plan.caseVariants;
-      const affectedSessions = output.plan.affectedSessions;
-      protections.set(provider.id, protectedModels);
-      renderAffectedSessions(affectedSessions);
-      previewing = false;
       render();
-
-      refs.deleteTitle.textContent = hasDirectRemovals
-        ? m.deleteTitle(output.plan.removedIds.length)
-        : m.protectedReviewTitle(protectedModels.length);
-      refs.deleteDescription.textContent = hasDirectRemovals
-        ? m.deleteDescriptionProvider(provider.label)
-        : m.protectedReviewDescription(provider.label);
-      refs.confirmRemove.textContent = hasDirectRemovals
-        ? m.confirmRemove
-        : m.protectedReviewPrompt;
-      refs.confirmDelete.textContent = hasDirectRemovals
-        ? m.confirmApply
-        : m.confirmReview;
-      refs.deleteList.replaceChildren();
-      refs.deleteList.hidden = !hasDirectRemovals;
-      for (const id of output.plan.removedIds) {
-        const row = document.createElement("div");
-        row.className = "mf-delete-item";
-        const code = document.createElement("code");
-        code.textContent = id;
-        row.append(code);
-
-        const variant = caseVariants.find((entry) => entry.removedId === id);
-        if (variant) {
-          const note = document.createElement("span");
-          note.className = "mf-delete-item__note";
-          note.textContent = m.caseVariantNote(variant.survivingModelId);
-          row.append(note);
-        }
-        refs.deleteList.append(row);
-      }
-      renderDeleteReferences(protectedModels, review);
-      openDeleteDialog();
+      await applyPlan(provider, output.plan, [...draft.targetAgents]);
     } catch (cause) {
-      pendingReview = null;
       setError(cause);
     } finally {
-      previewing = false;
+      planning = false;
       render();
     }
   }
 
   function commitRegex(input: HTMLInputElement, key: "includeRegex" | "excludeRegex") {
-    if (pendingReview) return;
+    if (saving || planning || applying) return;
     const current = currentDraft();
     if (!current || current.filter[key] === input.value) return;
     current.filter = {
@@ -1212,24 +1141,7 @@ export function mountModelFetchSettings(
     void save();
   });
   refs.applyButton.addEventListener("click", () => {
-    void previewAndApply();
-  });
-  refs.cancelDelete.addEventListener("click", closeDeleteDialog);
-  refs.deleteDialog.addEventListener("cancel", (event) => {
-    if (applying) {
-      event.preventDefault();
-      return;
-    }
-    pendingReview = null;
-    render();
-  });
-  refs.deleteDialog.addEventListener("close", () => {
-    if (applying || !pendingReview) return;
-    pendingReview = null;
-    render();
-  });
-  refs.confirmDelete.addEventListener("click", () => {
-    if (pendingReview) void applyPlan(pendingReview);
+    void applyLatestChanges();
   });
   refs.retry.addEventListener("click", () => {
     if (!initialized) void initialize();
@@ -1241,11 +1153,7 @@ export function mountModelFetchSettings(
     if (disposed) return;
     disposed = true;
     generation += 1;
-    pendingReview = null;
     unsubscribe();
-    if (typeof refs.deleteDialog.close === "function" && refs.deleteDialog.open) {
-      refs.deleteDialog.close();
-    }
   };
   context.signal.addEventListener("abort", abort, { once: true });
   if (context.signal.aborted) abort();

@@ -1,4 +1,5 @@
 import { Type, type Static } from "typebox";
+import { MODEL_COST_FIELDS, MODEL_SPEC_FIELDS } from "./model-catalog.js";
 
 const providerIdSchema = Type.String({
   minLength: 1,
@@ -149,6 +150,7 @@ export const modelFetchResultSchema = Type.Object(
     selected: Type.Array(Type.String({ maxLength: 512 }), { maxItems: 1_000 }),
     protectedModels: Type.Array(protectedModelSchema, { maxItems: 2_000 }),
     added: Type.Integer({ minimum: 0 }),
+    updated: Type.Integer({ minimum: 0 }),
     unchanged: Type.Integer({ minimum: 0 }),
     removed: Type.Integer({ minimum: 0 }),
     replace: Type.Boolean(),
@@ -165,7 +167,30 @@ export const modelViewSchema = Type.Object(
   {
     id: Type.String({ minLength: 1, maxLength: 512 }),
     name: Type.String({ maxLength: 512 }),
+    reasoning: Type.Optional(Type.Boolean()),
+    input: Type.Optional(Type.Array(Type.Union([Type.Literal("text"), Type.Literal("image")]))),
+    cost: Type.Optional(Type.Object({
+      input: Type.Optional(Type.Number({ minimum: 0 })),
+      output: Type.Optional(Type.Number({ minimum: 0 })),
+      cacheRead: Type.Optional(Type.Number({ minimum: 0 })),
+      cacheWrite: Type.Optional(Type.Number({ minimum: 0 })),
+    }, { additionalProperties: false })),
     contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
+    maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
+    specFields: Type.Optional(Type.Array(Type.Union([
+      Type.Literal("name"),
+      Type.Literal("reasoning"),
+      Type.Literal("input"),
+      Type.Literal("cost"),
+      Type.Literal("contextWindow"),
+      Type.Literal("maxTokens"),
+    ]), { uniqueItems: true, maxItems: MODEL_SPEC_FIELDS.length })),
+    specCostFields: Type.Optional(Type.Array(Type.Union([
+      Type.Literal("input"),
+      Type.Literal("output"),
+      Type.Literal("cacheRead"),
+      Type.Literal("cacheWrite"),
+    ]), { uniqueItems: true, maxItems: MODEL_COST_FIELDS.length })),
   },
   { additionalProperties: false },
 );
@@ -185,6 +210,7 @@ export const providerSummarySchema = Type.Object(
       uniqueItems: true,
     }),
     configuredModels: Type.Array(modelViewSchema, { maxItems: 2_000 }),
+    protectedModels: Type.Optional(Type.Array(protectedModelSchema, { maxItems: 2_000 })),
   },
   { additionalProperties: false },
 );
@@ -221,12 +247,24 @@ export const fetchModelsOutputSchema = Type.Object(
   {
     provider: providerIdSchema,
     fetchedAt: Type.String({ maxLength: 64 }),
+    snapshotId: Type.String({ minLength: 1, maxLength: 128 }),
+    nextOffset: Type.Optional(Type.Integer({ minimum: 1, maximum: 2_000 })),
     models: Type.Array(modelViewSchema, { maxItems: 2_000 }),
   },
   { additionalProperties: false },
 );
 
+export const fetchModelsInputSchema = Type.Object(
+  {
+    provider: providerIdSchema,
+    snapshotId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 2_000 })),
+  },
+  { additionalProperties: false },
+);
+
 export type FetchModelsOutput = Static<typeof fetchModelsOutputSchema>;
+export type FetchModelsInput = Static<typeof fetchModelsInputSchema>;
 
 export const saveStrategyOutputSchema = Type.Object(
   {
@@ -297,8 +335,13 @@ export type ApplyPlan = Static<typeof applyPlanSchema>;
 export const previewApplyOutputSchema = Type.Object(
   {
     provider: providerIdSchema,
-    plan: applyPlanSchema,
-    models: Type.Array(modelViewSchema, { maxItems: 2_000 }),
+    plan: Type.Object(
+      {
+        fingerprint: Type.String({ minLength: 64, maxLength: 64 }),
+        removedIds: Type.Array(Type.String({ maxLength: 512 }), { maxItems: 2_000 }),
+      },
+      { additionalProperties: false },
+    ),
   },
   { additionalProperties: false },
 );
@@ -333,11 +376,11 @@ export const applyStrategyOutputSchema = Type.Object(
     fetchedAt: Type.String({ maxLength: 64 }),
     fetchedCount: Type.Integer({ minimum: 0 }),
     added: Type.Integer({ minimum: 0 }),
+    updated: Type.Integer({ minimum: 0 }),
     unchanged: Type.Integer({ minimum: 0 }),
     removed: Type.Integer({ minimum: 0 }),
-    selectedIds: Type.Array(Type.String({ maxLength: 512 }), { maxItems: 2_000 }),
-    protectedModels: Type.Array(protectedModelSchema, { maxItems: 2_000 }),
-    rewrittenReferences: Type.Array(Type.String({ maxLength: 1_024 }), { maxItems: 2_000 }),
+    selectedCount: Type.Integer({ minimum: 0 }),
+    protectedCount: Type.Integer({ minimum: 0 }),
     targetAgents: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), {
       maxItems: 256,
       uniqueItems: true,
@@ -347,11 +390,6 @@ export const applyStrategyOutputSchema = Type.Object(
       uniqueItems: true,
     }),
     sessionSelectionResets: Type.Integer({ minimum: 0 }),
-    resetSessionKeys: Type.Array(Type.String({ minLength: 1, maxLength: 512 }), {
-      maxItems: 2_000,
-      uniqueItems: true,
-    }),
-    models: Type.Array(modelViewSchema, { maxItems: 2_000 }),
   },
   { additionalProperties: false },
 );

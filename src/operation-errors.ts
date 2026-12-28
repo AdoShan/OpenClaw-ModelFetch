@@ -13,15 +13,15 @@ export type ModelFetchErrorCode =
 
 export const MODEL_FETCH_OPERATION_ERROR_MESSAGES = {
   [MODEL_FETCH_ERROR_CODES.staleConfirmation]:
-    "模型列表或筛选策略已变化，请重新预览后再确认应用。",
+    "模型列表或筛选策略已变化，本次写入已取消。请重试应用。",
   [MODEL_FETCH_ERROR_CODES.removalsMismatch]:
-    "待删除模型与确认列表不一致，已取消写入。请重新预览。",
+    "待移除模型列表已变化，本次写入已取消。请重试应用。",
   [MODEL_FETCH_ERROR_CODES.providerChanged]:
-    "Provider 配置在确认后发生变化，已取消写入。请重新预览。",
+    "Provider 配置已变化，本次写入已取消。请重试应用。",
   [MODEL_FETCH_ERROR_CODES.strategyChanged]:
-    "Provider 筛选策略在确认后发生变化，已取消写入。请重新预览。",
+    "Provider 筛选策略已变化，本次写入已取消。请重试应用。",
   [MODEL_FETCH_ERROR_CODES.referencesChanged]:
-    "模型引用在确认后发生变化，已取消写入。请重新预览。",
+    "模型引用已变化，本次写入已取消。请重试应用。",
 } as const satisfies Partial<Record<ModelFetchErrorCode, string>>;
 
 export type LocalizedModelFetchErrorCode =

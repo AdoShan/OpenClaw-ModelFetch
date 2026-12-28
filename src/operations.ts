@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Value } from "typebox/value";
 import type {
   OpenClawPluginApi,
@@ -51,10 +51,10 @@ import type {
   ApplyStrategyOutput,
   CaseVariant,
   FetchModelsOutput,
+  FetchModelsInput,
   ListProvidersOutput,
   ModelFetchParams,
   ModelView,
-  PreviewApplyOutput,
   ProviderSummary,
   ProtectedModel,
   SaveStrategyInput,
@@ -89,17 +89,32 @@ type ComputedPlan = {
   fetchedAt: string;
   existingIds: string[];
   addedIds: string[];
+  updatedCount: number;
   removedIds: string[];
   selectedIds: string[];
   unchangedCount: number;
   protectedModels: ProtectedModel[];
   caseVariants: CaseVariant[];
   defaultModelRef?: string;
-  models: ModelView[];
   fingerprint: string;
   finalModels: ModelDefinitionLike[];
   existingModels: ModelDefinitionLike[];
   mergedModels: ModelDefinitionLike[];
+};
+
+type PreviewApplyResult = {
+  provider: string;
+  plan: ApplyPlan;
+};
+
+type ApplyStrategyResult = Omit<
+  ApplyStrategyOutput,
+  "selectedCount" | "protectedCount"
+> & {
+  selectedIds: string[];
+  protectedModels: ProtectedModel[];
+  rewrittenReferences: string[];
+  resetSessionKeys: string[];
 };
 
 export type ModelFetchOperations = ReturnType<typeof createModelFetchOperations>;
@@ -116,9 +131,17 @@ function toModelView(model: ModelDefinitionLike): ModelView {
   return {
     id: model.id,
     name: model.name || model.id,
+    ...(typeof model.reasoning === "boolean" ? { reasoning: model.reasoning } : {}),
+    ...(Array.isArray(model.input) ? { input: [...model.input] } : {}),
+    ...(isRecord(model.cost) ? { cost: { ...model.cost } as ModelView["cost"] } : {}),
     ...(typeof model.contextWindow === "number" && model.contextWindow > 0
       ? { contextWindow: Math.floor(model.contextWindow) }
       : {}),
+    ...(typeof model.maxTokens === "number" && model.maxTokens > 0
+      ? { maxTokens: Math.floor(model.maxTokens) }
+      : {}),
+    ...(model.specFields ? { specFields: [...model.specFields] } : {}),
+    ...(model.specCostFields ? { specCostFields: [...model.specCostFields] } : {}),
   };
 }
 
@@ -224,6 +247,15 @@ export function createModelFetchOperations({
   now?: () => Date;
   sessionStore?: Partial<SessionStoreRuntime>;
 }) {
+  const fetchPageSize = 100;
+  const snapshotTtlMs = 120_000;
+  const maxFetchSnapshots = 4;
+  const fetchSnapshots = new Map<string, {
+    providerId: string;
+    fetchedAt: string;
+    expiresAt: number;
+    models: ModelView[];
+  }>();
   const runtime = api.runtime;
   const sessionCleanup = createModelFetchSessionCleanup({
     currentConfig: () => runtime.config.current(),
@@ -301,18 +333,6 @@ export function createModelFetchOperations({
     const addedIds = merge.models
       .filter((model) => !existingSet.has(model.id))
       .map((model) => model.id);
-    const models = fetched.map(toModelView);
-    const visibleIds = new Set(models.map((model) => model.id));
-    const manualIds = new Set(filter.manualIds ?? []);
-    const protectedIds = new Set(protection.protectedModels.map((entry) => entry.modelId));
-    for (const model of existing) {
-      const keepVisible = manualIds.has(model.id) || protectedIds.has(model.id);
-      if (keepVisible && !visibleIds.has(model.id)) {
-        models.push(toModelView(model));
-        visibleIds.add(model.id);
-      }
-    }
-
     const defaultModelRef = resolveDefaultModelRef(config);
     const fingerprint = planFingerprint({
       providerId,
@@ -338,13 +358,13 @@ export function createModelFetchOperations({
       fetchedAt,
       existingIds,
       addedIds,
+      updatedCount: merge.updated,
       removedIds,
       selectedIds: merge.selectedIds,
       unchangedCount: merge.unchanged,
       protectedModels: protection.protectedModels,
       caseVariants,
       defaultModelRef,
-      models,
       fingerprint,
       finalModels: protection.models,
       existingModels: existing,
@@ -382,18 +402,67 @@ export function createModelFetchOperations({
         filter: savedFilter(providerId, config),
         targetAgents: savedTargetAgents(providerId, config),
         configuredModels: (provider.models ?? []).map(toModelView),
+        protectedModels: collectModelReferenceUsages(
+          config,
+          providerId,
+          (provider.models ?? []).map((model) => model.id),
+        ),
       });
     }
 
     return { providers: result, agents };
   }
 
-  async function fetchModelsForUi(providerId: string): Promise<FetchModelsOutput> {
-    const { fetched, fetchedAt } = await fetchModelsForProvider(providerId);
+  async function fetchModelsForUi(input: FetchModelsInput): Promise<FetchModelsOutput> {
+    const offset = input.offset ?? 0;
+    let snapshot = input.snapshotId ? fetchSnapshots.get(input.snapshotId) : undefined;
+    const nowMs = Date.now();
+    for (const [id, candidate] of fetchSnapshots) {
+      if (candidate.expiresAt <= nowMs) fetchSnapshots.delete(id);
+    }
+
+    if (snapshot && (snapshot.expiresAt <= nowMs || snapshot.providerId !== input.provider)) {
+      fetchSnapshots.delete(input.snapshotId!);
+      snapshot = undefined;
+    }
+    if (input.snapshotId && !snapshot) {
+      throw new ModelFetchOperationError(
+        MODEL_FETCH_ERROR_CODES.operationFailed,
+        "The remote model snapshot expired. Fetch the provider again.",
+      );
+    }
+    if (!snapshot) {
+      const { fetched, fetchedAt } = await fetchModelsForProvider(input.provider);
+      const snapshotId = randomUUID();
+      snapshot = {
+        providerId: input.provider,
+        fetchedAt,
+        expiresAt: nowMs + snapshotTtlMs,
+        models: fetched.map(toModelView),
+      };
+      while (fetchSnapshots.size >= maxFetchSnapshots) {
+        const oldest = fetchSnapshots.keys().next().value;
+        if (oldest === undefined) break;
+        fetchSnapshots.delete(oldest);
+      }
+      fetchSnapshots.set(snapshotId, snapshot);
+      input = { ...input, snapshotId };
+    }
+
+    if (offset > snapshot.models.length) {
+      throw new ModelFetchOperationError(
+        MODEL_FETCH_ERROR_CODES.invalidInput,
+        "The requested model page is outside the current snapshot.",
+      );
+    }
+    const models = snapshot.models.slice(offset, offset + fetchPageSize);
+    const nextOffset = offset + models.length;
     return {
-      provider: providerId,
-      fetchedAt,
-      models: fetched.map(toModelView),
+      provider: input.provider,
+      fetchedAt: snapshot.fetchedAt,
+      snapshotId: input.snapshotId!,
+      ...(nextOffset < snapshot.models.length ? { nextOffset } : {}),
+      models,
     };
   }
 
@@ -432,7 +501,7 @@ export function createModelFetchOperations({
   async function previewApply(
     provider: string,
     scope: SessionSelectionScope = {},
-  ): Promise<PreviewApplyOutput> {
+  ): Promise<PreviewApplyResult> {
     const computed = await computePlan(provider);
     const affectedSessions = await sessionCleanup.affectedSessions(
       provider,
@@ -457,7 +526,6 @@ export function createModelFetchOperations({
     return {
       provider,
       plan,
-      models: computed.models,
     };
   }
 
@@ -470,7 +538,7 @@ export function createModelFetchOperations({
       targetAgents,
     }: ApplyStrategyInput,
     scope: SessionSelectionScope = {},
-  ): Promise<ApplyStrategyOutput> {
+  ): Promise<ApplyStrategyResult> {
     const computed = await computePlan(provider);
     if (computed.fingerprint !== fingerprint) {
       throw new ModelFetchOperationError(
@@ -569,6 +637,7 @@ export function createModelFetchOperations({
       fetchedAt: computed.fetchedAt,
       fetchedCount: computed.fetched.length,
       added: computed.addedIds.length,
+      updated: computed.updatedCount,
       unchanged: computed.unchangedCount,
       removed: removedIds.length,
       selectedIds: computed.selectedIds,
@@ -578,7 +647,6 @@ export function createModelFetchOperations({
       syncedAgents,
       sessionSelectionResets: resetSessionKeys.length,
       resetSessionKeys,
-      models: computed.models,
     };
   }
 
@@ -616,19 +684,43 @@ export function registerModelFetchOperations(
     (input: unknown, context: PluginSessionActionContext) => Promise<unknown>
   > = {
     "providers.list": () => operations.listProviders(),
-    "models.fetch": (input) =>
-      operations.fetchModels((input as { provider: string }).provider),
+    "models.fetch": (input) => operations.fetchModels(input as FetchModelsInput),
     "strategy.save": (input) => operations.saveStrategy(input as SaveStrategyInput),
-    "strategy.preview": (input, context) =>
-      operations.previewApply((input as { provider: string }).provider, {
+    "strategy.preview": async (input, context) => {
+      const output = await operations.previewApply((input as { provider: string }).provider, {
         sessionKey: context.sessionKey,
         agentId: context.agentId,
-      }),
-    "strategy.apply": (input, context) =>
-      operations.applyStrategy(input as ApplyStrategyInput, {
+      });
+      return {
+        provider: output.provider,
+        plan: {
+          fingerprint: output.plan.fingerprint,
+          removedIds: output.plan.removedIds,
+        },
+      };
+    },
+    "strategy.apply": async (input, context) => {
+      const output = await operations.applyStrategy(input as ApplyStrategyInput, {
         sessionKey: context.sessionKey,
         agentId: context.agentId,
-      }),
+      });
+      return {
+        provider: output.provider,
+        persisted: output.persisted,
+        configPath: output.configPath,
+        fetchedAt: output.fetchedAt,
+        fetchedCount: output.fetchedCount,
+        added: output.added,
+        updated: output.updated,
+        unchanged: output.unchanged,
+        removed: output.removed,
+        selectedCount: output.selectedIds.length,
+        protectedCount: output.protectedModels.length,
+        targetAgents: output.targetAgents,
+        syncedAgents: output.syncedAgents,
+        sessionSelectionResets: output.sessionSelectionResets,
+      };
+    },
     "provider.refresh": (input) =>
       operations.refreshProvider(input as ModelFetchParams),
   };

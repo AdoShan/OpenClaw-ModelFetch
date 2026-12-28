@@ -25,6 +25,14 @@ function model(id: string, name = id): ModelDefinitionLike {
   };
 }
 
+function countJsonNodes(value: unknown): number {
+  if (Array.isArray(value)) return 1 + value.reduce((sum, child) => sum + countJsonNodes(child), 0);
+  if (value && typeof value === "object") {
+    return 1 + Object.values(value).reduce((sum, child) => sum + countJsonNodes(child), 0);
+  }
+  return 1;
+}
+
 function createApi(initialConfig: Record<string, unknown>) {
   let config = initialConfig;
   const mutateConfigFile = vi.fn(
@@ -252,7 +260,7 @@ describe("Control UI operations", () => {
     ]);
     const operations = createModelFetchOperations({ api, fetchModels });
 
-    const output = await operations.fetchModels("openrouter");
+    const output = await operations.fetchModels({ provider: "openrouter" });
 
     expect(fetchModels).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -264,7 +272,49 @@ describe("Control UI operations", () => {
       "openai/gpt-4o",
       "anthropic/claude",
     ]);
+    expect(output.snapshotId).toBeTruthy();
+    expect(output.nextOffset).toBeUndefined();
     expect(mutateConfigFile).not.toHaveBeenCalled();
+  });
+
+  it("pages large remote model lists below the session action JSON limit", async () => {
+    const config = baseConfig({
+      openrouter: {
+        baseUrl: "https://openrouter.ai/api/v1",
+        api: "openai-responses",
+      },
+    });
+    const { api } = createApi(config);
+    const fetchModels = vi.fn(async () => Array.from({ length: 1800 }, (_, index) => model(`model/${index}`)));
+    const operations = createModelFetchOperations({ api, fetchModels });
+
+    function countNodes(value: unknown): number {
+      if (Array.isArray(value)) return 1 + value.reduce((sum, child) => sum + countNodes(child), 0);
+      if (value && typeof value === "object") {
+        return 1 + Object.values(value).reduce((sum, child) => sum + countNodes(child), 0);
+      }
+      return 1;
+    }
+
+    const first = await operations.fetchModels({ provider: "openrouter" });
+    expect(first.models).toHaveLength(100);
+    expect(first.nextOffset).toBe(100);
+    expect(JSON.stringify(first).length).toBeLessThan(262_144);
+    expect(countNodes(first)).toBeLessThanOrEqual(4_096);
+
+    let total = first.models.length;
+    let page = first;
+    while (page.nextOffset !== undefined) {
+      page = await operations.fetchModels({
+        provider: "openrouter",
+        snapshotId: first.snapshotId,
+        offset: page.nextOffset,
+      });
+      expect(countNodes(page)).toBeLessThanOrEqual(4_096);
+      total += page.models.length;
+    }
+    expect(total).toBe(1_800);
+    expect(fetchModels).toHaveBeenCalledTimes(1);
   });
 
   it("saves only the selected provider strategy and forces replacement", async () => {
@@ -397,7 +447,7 @@ describe("Control UI operations", () => {
     expect(mutateConfigFile).toHaveBeenCalledTimes(1);
   });
 
-  it("previews and applies the exact replacement after re-fetching", async () => {
+  it("re-fetches and applies replacement plus refreshed specs for existing models", async () => {
     const stale = model("stale/model");
     const kept = model("openai/gpt-4o");
     const { api, getConfig } = createApi(
@@ -416,8 +466,14 @@ describe("Control UI operations", () => {
         },
       ),
     );
+    const refreshed: ModelDefinitionLike = {
+      ...model("openai/gpt-4o"),
+      contextWindow: 256_000,
+      maxTokens: 32_000,
+      specFields: ["contextWindow", "maxTokens"],
+    };
     const fetchModels = vi.fn(async () => [
-      kept,
+      refreshed,
       model("openai/o3-mini", "o3-mini"),
     ]);
     const operations = createModelFetchOperations({ api, fetchModels });
@@ -443,13 +499,20 @@ describe("Control UI operations", () => {
     expect(applied).toMatchObject({
       persisted: true,
       added: 1,
+      updated: 1,
       removed: 1,
       selectedIds: ["openai/gpt-4o", "openai/o3-mini"],
     });
-    expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
+    const configuredModels = getConfig().models?.providers?.openrouter.models ?? [];
+    expect(configuredModels.map((row) => row.id)).toEqual([
       "openai/gpt-4o",
       "openai/o3-mini",
     ]);
+    expect(configuredModels[0]).toMatchObject({
+      id: "openai/gpt-4o",
+      contextWindow: 256_000,
+      maxTokens: 32_000,
+    });
   });
 
   it("does not treat runtime-filled Provider defaults as configuration drift", async () => {
@@ -1401,7 +1464,7 @@ describe("Control UI operations", () => {
         fingerprint: preview.plan.fingerprint,
         expectedRemovals: ["old-a"],
       }),
-    ).rejects.toThrow(/待删除模型与确认列表不一致/);
+    ).rejects.toThrow(/待移除模型列表已变化/);
     expect(mutateConfigFile).not.toHaveBeenCalled();
   });
 
@@ -1438,7 +1501,7 @@ describe("Control UI operations", () => {
         references: ["agents.defaults.utilityModel", "agents.entries.main.utilityModel"],
       },
     ]);
-    expect(preview.models.map((row) => row.id)).toContain("openai/gpt-4o");
+    expect(preview.plan.protectedModels.map((entry) => entry.modelId)).toContain("openai/gpt-4o");
 
     const applied = await operations.applyStrategy({
       provider: "openrouter",
@@ -1558,7 +1621,7 @@ describe("Control UI operations", () => {
     }).catch((cause: unknown) => cause);
     expect(error).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.referencesChanged });
     expect(error).toMatchObject({
-      message: "模型引用在确认后发生变化，已取消写入。请重新预览。",
+      message: "模型引用已变化，本次写入已取消。请重试应用。",
     });
     expect(mutateConfigFile).toHaveBeenCalledTimes(1);
     expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
@@ -2180,7 +2243,7 @@ describe("Control UI operations", () => {
     expect(response).toMatchObject({
       ok: false,
       code: MODEL_FETCH_ERROR_CODES.staleConfirmation,
-      error: "模型列表或筛选策略已变化，请重新预览后再确认应用。",
+      error: "模型列表或筛选策略已变化，本次写入已取消。请重试应用。",
     });
   });
 
@@ -2256,5 +2319,53 @@ describe("Control UI operations", () => {
     expect(response).toMatchObject({ ok: true });
     expect(() => JSON.stringify((response as { result: unknown }).result)).not.toThrow();
     expect(JSON.stringify((response as { result: unknown }).result)).not.toContain("undefined");
+  });
+
+  it("keeps preview and apply action results bounded for large model catalogs", async () => {
+    const models = Array.from({ length: 1_800 }, (_, index) => model(`provider/model-${index}`));
+    const { api, registerSessionAction } = createApi(
+      baseConfig({
+        openrouter: {
+          baseUrl: "https://openrouter.ai/api/v1",
+          api: "openai-responses",
+          models: [],
+        },
+      }),
+    );
+    registerModelFetchOperations(api, { fetchModels: vi.fn(async () => models) });
+    const actions = new Map(
+      registerSessionAction.mock.calls.map(([registration]) => [
+        (registration as PluginSessionActionRegistration).id,
+        registration as PluginSessionActionRegistration,
+      ]),
+    );
+    const context = {
+      pluginId: "model-fetch",
+      actionId: "strategy.preview",
+      payload: { provider: "openrouter" },
+    } as PluginSessionActionContext;
+
+    const previewResponse = await actions.get("strategy.preview")?.handler(context) as {
+      ok: true;
+      result: { plan: { fingerprint: string; removedIds: string[] } };
+    };
+    expect(previewResponse.ok).toBe(true);
+    expect(previewResponse.result).not.toHaveProperty("models");
+    expect(countJsonNodes(previewResponse.result)).toBeLessThanOrEqual(4_096);
+    expect(JSON.stringify(previewResponse.result).length).toBeLessThan(262_144);
+
+    const applyResponse = await actions.get("strategy.apply")?.handler({
+      ...context,
+      actionId: "strategy.apply",
+      payload: {
+        provider: "openrouter",
+        fingerprint: previewResponse.result.plan.fingerprint,
+        expectedRemovals: previewResponse.result.plan.removedIds,
+      },
+    } as PluginSessionActionContext) as { ok: true; result: unknown };
+    expect(applyResponse.ok).toBe(true);
+    expect(applyResponse.result).not.toHaveProperty("models");
+    expect(countJsonNodes(applyResponse.result)).toBeLessThanOrEqual(4_096);
+    expect(JSON.stringify(applyResponse.result).length).toBeLessThan(262_144);
   });
 });

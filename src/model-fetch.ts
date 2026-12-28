@@ -13,6 +13,8 @@ import { evaluateModelFilter } from "./filter-policy.js";
 import {
   extractModelCatalogPage,
   mapFetchedRows,
+  MODEL_COST_FIELDS,
+  type ModelCostField,
   type ModelDefinitionLike,
   type ProviderLike,
 } from "./model-catalog.js";
@@ -267,10 +269,61 @@ export function resolveEffectiveFilter(
 export type ModelMergeResult = {
   models: ModelDefinitionLike[];
   added: number;
+  updated: number;
   unchanged: number;
   removed: number;
   selectedIds: string[];
 };
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((value, index) => sameValue(value, right[index]));
+  }
+  if (
+    typeof left === "object" && left !== null &&
+    typeof right === "object" && right !== null
+  ) {
+    const leftEntries = Object.entries(left);
+    const rightRecord = right as Record<string, unknown>;
+    return leftEntries.length === Object.keys(rightRecord).length && leftEntries.every(
+      ([key, value]) => Object.prototype.hasOwnProperty.call(rightRecord, key) && sameValue(value, rightRecord[key]),
+    );
+  }
+  return false;
+}
+
+function mergeFetchedSpec(
+  existing: ModelDefinitionLike,
+  fetched: ModelDefinitionLike,
+): { model: ModelDefinitionLike; updated: boolean } {
+  const model = { ...existing };
+  let updated = false;
+  for (const field of fetched.specFields ?? []) {
+    if (field === "cost") {
+      const costFields: readonly ModelCostField[] = fetched.specCostFields ?? MODEL_COST_FIELDS;
+      const cost = { ...existing.cost };
+      for (const costField of costFields) {
+        if (!Object.is(existing.cost?.[costField], fetched.cost[costField])) updated = true;
+        cost[costField] = fetched.cost[costField];
+      }
+      model.cost = cost;
+      continue;
+    }
+    if (!sameValue(existing[field], fetched[field])) updated = true;
+    (model as Record<string, unknown>)[field] = fetched[field];
+  }
+  delete model.specFields;
+  delete model.specCostFields;
+  return { model, updated };
+}
+
+function persistableModel(model: ModelDefinitionLike): ModelDefinitionLike {
+  const copy = { ...model };
+  delete copy.specFields;
+  delete copy.specCostFields;
+  return copy;
+}
 
 export function mergeModels({
   existing,
@@ -285,6 +338,7 @@ export function mergeModels({
   const manualIds = new Set((filter.manualIds ?? []).map((id) => id.trim()).filter(Boolean));
   const existingById = new Map(existing.map((model) => [model.id, model]));
   const next: ModelDefinitionLike[] = [];
+  const updatedIds = new Set<string>();
 
   const keepExisting = (model: ModelDefinitionLike): boolean => {
     if (!filter.replace) return true;
@@ -293,13 +347,20 @@ export function mergeModels({
 
   for (const model of existing) {
     if (!keepExisting(model)) continue;
-    next.push(model);
+    const fetched = selectedById.get(model.id);
+    if (!fetched) {
+      next.push(persistableModel(model));
+      continue;
+    }
+    const merged = mergeFetchedSpec(model, fetched);
+    next.push(merged.model);
+    if (merged.updated) updatedIds.add(model.id);
   }
 
   let added = 0;
   for (const model of selected) {
     if (existingById.has(model.id)) continue;
-    next.push(model);
+    next.push(persistableModel(model));
     added += 1;
   }
 
@@ -315,7 +376,8 @@ export function mergeModels({
   return {
     models: next,
     added,
-    unchanged,
+    updated: updatedIds.size,
+    unchanged: unchanged - updatedIds.size,
     removed,
     selectedIds,
   };

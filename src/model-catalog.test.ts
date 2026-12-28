@@ -34,7 +34,38 @@ describe("model catalog response normalization", () => {
       cost: { input: 1, output: 2, cacheRead: 0.25, cacheWrite: 0.5 },
       contextWindow: 200_000,
       maxTokens: 32_000,
+      specFields: ["name", "contextWindow", "maxTokens", "reasoning", "input", "cost"],
+      specCostFields: ["input", "output", "cacheRead", "cacheWrite"],
     }]);
+  });
+
+  it("marks only explicitly reported spec fields for safe refresh", () => {
+    const [model] = mapFetchedRows(
+      "provider",
+      { baseUrl: "https://api.example/v1" },
+      [{ id: "model-a", context_length: 64_000 }],
+    );
+    expect(model.specFields).toEqual(["contextWindow"]);
+  });
+
+  it("does not infer input modalities from unrelated capabilities", () => {
+    const [model] = mapFetchedRows(
+      "provider",
+      { baseUrl: "https://api.example/v1" },
+      [{ id: "model-a", capabilities: ["reasoning"] }],
+    );
+    expect(model.specFields).toEqual(["reasoning"]);
+  });
+
+  it("tracks only reported cost subfields", () => {
+    const [model] = mapFetchedRows(
+      "provider",
+      { baseUrl: "https://api.example/v1" },
+      [{ id: "model-a", pricing: { prompt: "0.01" } }],
+    );
+    expect(model.specFields).toEqual(["cost"]);
+    expect(model.specCostFields).toEqual(["input"]);
+    expect(model.cost).toMatchObject({ input: 10_000 });
   });
 
   it("uses Ollama names as IDs, keeps its display name canonical, and deduplicates rows", () => {

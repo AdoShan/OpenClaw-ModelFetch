@@ -6,7 +6,7 @@ English | [中文](./README-CN.md)
 [![npm version](https://img.shields.io/npm/v/openclaw-plugin-model-fetch.svg)](https://www.npmjs.com/package/openclaw-plugin-model-fetch)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Fetch a provider's remote model list in the OpenClaw Control UI, filter it per provider, and write the confirmed models into OpenClaw configuration for the WebUI to use.
+Fetch a provider's remote model list in the OpenClaw Control UI, filter it per provider, and write the selected models into OpenClaw configuration for the WebUI to use.
 
 ## Features
 
@@ -59,19 +59,18 @@ The plugin should be enabled, loaded, and free of configuration errors.
 3. Set the include and exclude regexes, or tick models to add them to the manual whitelist.
 4. Select any Agents whose model allowlists should be synchronized.
 5. Click **Save strategy**.
-6. Click **Apply strategy to config**.
-7. Review the deletion dialog when shown. No model configuration is written until you confirm.
-8. Open the OpenClaw Models page and select the newly available models.
+6. Review **Pending changes**, then click **Apply strategy to config** to write the model list directly.
+7. Open the OpenClaw Models page and select the newly available models.
 
 The settings interface follows the OpenClaw WebUI language: Chinese locales use Chinese, and other locales default to English.
 
 ### What each action changes
 
-| Action | Changes plugin strategy | Changes provider models | Requires deletion confirmation |
-| --- | --- | --- | --- |
-| Fetch remote models | No | No | No |
-| Save strategy | Yes | No | No |
-| Apply strategy to config | No | Yes | When models would be deleted or protected references need review |
+| Action | Changes plugin strategy | Changes provider models |
+| --- | --- | --- |
+| Fetch remote models | No | No |
+| Save strategy | Yes | No |
+| Apply strategy to config | No | Yes |
 
 Replacement mode is the default. Applying a strategy removes existing provider models that are not selected, except models protected by other OpenClaw configuration references.
 

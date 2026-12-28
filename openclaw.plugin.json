@@ -2,7 +2,7 @@
   "id": "model-fetch",
   "name": "Model Fetch",
   "description": "Fetch and refresh configured provider model lists into OpenClaw config with independent per-provider filters.",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -65,9 +65,9 @@
     "navigation"
   ],
   "controlUi": {
-    "entry": "dist/control-ui/f8dd14d204c44bea02b3b6ccad94310db2fa13e03d66eee9d10d7f2822a9c646/index.js",
+    "entry": "dist/control-ui/79375ed593a8f057fe0efdbb317e3db90862ba30fac22f598164a50be2bae33a/index.js",
     "styles": [
-      "dist/control-ui/f8dd14d204c44bea02b3b6ccad94310db2fa13e03d66eee9d10d7f2822a9c646/index.css"
+      "dist/control-ui/79375ed593a8f057fe0efdbb317e3db90862ba30fac22f598164a50be2bae33a/index.css"
     ]
   },
   "contracts": {

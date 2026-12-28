@@ -84,6 +84,7 @@ export async function runModelFetch({
   let persisted = false;
   let configPath = CONFIG_PATH;
   let added = merge.added;
+  const updated = merge.updated;
   let unchanged = merge.unchanged;
   let removedIds = existing
     .map((model) => model.id)
@@ -103,7 +104,7 @@ export async function runModelFetch({
         });
         const originalIds = new Set(existing.map((model) => model.id));
         added = replacement.finalModels.filter((model) => !originalIds.has(model.id)).length;
-        unchanged = selected.filter((model) => originalIds.has(model.id)).length;
+        unchanged = merge.unchanged;
         removedIds = replacement.removedIds;
         protectedModels = replacement.protectedModels;
       },
@@ -137,6 +138,7 @@ export async function runModelFetch({
     selected: merge.selectedIds,
     protectedModels,
     added,
+    updated,
     unchanged,
     removed: removedIds.length,
     replace: effectiveFilter.replace === true,

@@ -6,7 +6,7 @@
 [![npm version](https://img.shields.io/npm/v/openclaw-plugin-model-fetch.svg)](https://www.npmjs.com/package/openclaw-plugin-model-fetch)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-在 OpenClaw Control UI 中获取指定 Provider 的远端模型，按 Provider 筛选，并将确认后的模型写入 OpenClaw 配置，供 WebUI 选用。
+在 OpenClaw Control UI 中获取指定 Provider 的远端模型，按 Provider 筛选，并将选中的模型写入 OpenClaw 配置，供 WebUI 选用。
 
 ## 功能
 
@@ -59,19 +59,18 @@ openclaw plugins doctor
 3. 设置包含正则、排除正则，或勾选模型加入手动白名单。
 4. 选择需要同步模型 allowlist 的 Agent。
 5. 点击 **保存策略**。
-6. 点击 **应用策略到配置**。
-7. 出现删除确认弹窗时逐项检查。确认前不会写入任何模型配置。
-8. 打开 OpenClaw 的 Models 页面，选用新写入的模型。
+6. 查看 **本次模型变化**，再点击 **应用策略到配置**，直接写入模型列表。
+7. 打开 OpenClaw 的 Models 页面，选用新写入的模型。
 
 设置界面会跟随 OpenClaw WebUI 的语言显示：中文区域使用中文，其他区域默认使用英文。
 
 ### 各操作的影响
 
-| 操作 | 修改插件策略 | 修改 Provider 模型 | 需要删除确认 |
-| --- | --- | --- | --- |
-| 获取远端模型 | 否 | 否 | 否 |
-| 保存策略 | 是 | 否 | 否 |
-| 应用策略到配置 | 否 | 是 | 会删除模型或需要处理受引用保护模型时 |
+| 操作 | 修改插件策略 | 修改 Provider 模型 |
+| --- | --- | --- |
+| 获取远端模型 | 否 | 否 |
+| 保存策略 | 是 | 否 |
+| 应用策略到配置 | 否 | 是 |
 
 默认使用替换模式。应用策略时，未选中的已有 Provider 模型会被删除；仍被其他 OpenClaw 配置引用的模型会受到保护。
 

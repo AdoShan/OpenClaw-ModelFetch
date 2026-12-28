@@ -11,8 +11,25 @@ export type ModelDefinitionLike = {
   };
   contextWindow?: number;
   maxTokens: number;
+  specFields?: ModelSpecField[];
+  specCostFields?: ModelCostField[];
   [key: string]: unknown;
 };
+
+export const MODEL_SPEC_FIELDS = [
+  "name",
+  "reasoning",
+  "input",
+  "cost",
+  "contextWindow",
+  "maxTokens",
+] as const;
+
+export type ModelSpecField = (typeof MODEL_SPEC_FIELDS)[number];
+
+export const MODEL_COST_FIELDS = ["input", "output", "cacheRead", "cacheWrite"] as const;
+
+export type ModelCostField = (typeof MODEL_COST_FIELDS)[number];
 
 export type ProviderLike = {
   name?: string;
@@ -142,7 +159,7 @@ function readReasoningSupport(row: Record<string, unknown>): boolean {
 function readCostFields(
   pricing: Record<string, unknown>,
   scale: number,
-): ModelDefinitionLike["cost"] | undefined {
+): { cost: ModelDefinitionLike["cost"]; fields: ModelCostField[] } | undefined {
   const input = readNonNegativeNumber(pricing.input) ?? readNonNegativeNumber(pricing.prompt);
   const output = readNonNegativeNumber(pricing.output) ?? readNonNegativeNumber(pricing.completion);
   const cacheRead =
@@ -162,14 +179,19 @@ function readCostFields(
     return undefined;
   }
   return {
-    input: (input ?? 0) * scale,
-    output: (output ?? 0) * scale,
-    cacheRead: (cacheRead ?? 0) * scale,
-    cacheWrite: (cacheWrite ?? 0) * scale,
+    cost: {
+      input: (input ?? 0) * scale,
+      output: (output ?? 0) * scale,
+      cacheRead: (cacheRead ?? 0) * scale,
+      cacheWrite: (cacheWrite ?? 0) * scale,
+    },
+    fields: MODEL_COST_FIELDS.filter((field) => ({ input, output, cacheRead, cacheWrite })[field] !== undefined),
   };
 }
 
-function readCost(row: Record<string, unknown>): ModelDefinitionLike["cost"] | undefined {
+function readCost(
+  row: Record<string, unknown>,
+): { cost: ModelDefinitionLike["cost"]; fields: ModelCostField[] } | undefined {
   // OpenClaw costs are USD per million tokens; OpenRouter pricing is per token.
   const normalized = asOptionalRecord(row.cost);
   if (normalized) return readCostFields(normalized, 1);
@@ -201,14 +223,48 @@ export function mapFetchedRows(
       readString(row.displayName) ??
       (!isOllama && readString(row.name) !== id ? readString(row.name) : undefined);
     const model = createDefaultModel(id, displayName);
+    const specFields: ModelSpecField[] = [];
+    if (displayName !== undefined) specFields.push("name");
     const contextWindow = readContextWindow(row);
-    if (contextWindow !== undefined) model.contextWindow = contextWindow;
+    if (contextWindow !== undefined) {
+      model.contextWindow = contextWindow;
+      specFields.push("contextWindow");
+    }
     const maxTokens = readMaxTokens(row);
-    if (maxTokens !== undefined) model.maxTokens = maxTokens;
+    if (maxTokens !== undefined) {
+      model.maxTokens = maxTokens;
+      specFields.push("maxTokens");
+    }
     model.reasoning = readReasoningSupport(row);
     model.input = readInputModalities(row);
+    if (
+      typeof row.reasoning === "boolean" ||
+      Array.isArray(row.supported_parameters) ||
+      Array.isArray(row.capabilities)
+    ) {
+      specFields.push("reasoning");
+    }
+    const architecture = asOptionalRecord(row.architecture);
+    const modalities = asOptionalRecord(row.modalities);
+    if (
+      Array.isArray(row.input) ||
+      Array.isArray(architecture?.input_modalities) ||
+      Array.isArray(architecture?.inputModalities) ||
+      Array.isArray(modalities?.input) ||
+      typeof row.supports_vision === "boolean" ||
+      readStringList(row.capabilities).some((capability) =>
+        capability === "vision" || capability === "image",
+      )
+    ) {
+      specFields.push("input");
+    }
     const cost = readCost(row);
-    if (cost) model.cost = cost;
+    if (cost) {
+      model.cost = cost.cost;
+      specFields.push("cost");
+      model.specCostFields = cost.fields;
+    }
+    if (specFields.length > 0) model.specFields = specFields;
     models.push(model);
   }
 
