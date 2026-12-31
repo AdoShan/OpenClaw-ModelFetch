@@ -36,6 +36,7 @@ import {
 import { runModelFetch } from "./agent-tool.js";
 import {
   mutateConfigFileWithRetry,
+  readSourceConfigSnapshot,
   replaceProviderModels,
   sameProviderModels,
 } from "./model-replacement.js";
@@ -209,6 +210,10 @@ function sameStringSets(left: readonly string[], right: readonly string[]): bool
   );
 }
 
+function sameProviderEndpoint(left: ProviderLike, right: ProviderLike): boolean {
+  return left.baseUrl === right.baseUrl && left.api === right.api;
+}
+
 function ensurePluginEntry(
   draft: MutableConfig,
   providerId: string,
@@ -274,6 +279,15 @@ export function createModelFetchOperations({
     return resolveProviderStrategy(providerId, config, factoryConfig).targetAgents;
   }
 
+  async function operationConfigSource(): Promise<unknown> {
+    const fallback = currentConfig();
+    try {
+      return (await readSourceConfigSnapshot()) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
   /**
    * Models kept only because of a reference are absent from `removedIds`, so the
    * protection set has to be recomputed over removals plus protected models.
@@ -292,31 +306,58 @@ export function createModelFetchOperations({
     return JSON.stringify(current) !== JSON.stringify(computed.protectedModels);
   }
 
-  async function fetchModelsForProvider(providerId: string): Promise<{
+  async function fetchModelsForProvider(
+    providerId: string,
+    sourceConfig: unknown,
+  ): Promise<{
     provider: ProviderLike;
     fetched: ModelDefinitionLike[];
     fetchedAt: string;
     config: unknown;
   }> {
-    const config = currentConfig();
-    const provider = getProvider(config, providerId);
-    const apiKey = await resolveApiKey(api, providerId, provider, config);
+    const provider = getProvider(sourceConfig, providerId);
+    const runtimeConfig = currentConfig();
+    let networkProvider = provider;
+    let authConfig = sourceConfig;
+    try {
+      networkProvider = getProvider(runtimeConfig, providerId);
+      authConfig = runtimeConfig;
+    } catch {
+      // Runtime may not know a provider persisted while reload is deferred.
+    }
+    const apiChanged =
+      provider.api !== undefined &&
+      networkProvider.api !== undefined &&
+      provider.api !== networkProvider.api;
+    if (provider.baseUrl !== networkProvider.baseUrl || apiChanged) {
+      throw new ModelFetchOperationError(
+        MODEL_FETCH_ERROR_CODES.providerChanged,
+        MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],
+      );
+    }
+    const apiKey = await resolveApiKey(api, providerId, networkProvider, authConfig);
     const fetched = await fetchModels({
       providerId,
-      provider,
+      provider: networkProvider,
       apiKey,
     });
     return {
       provider,
       fetched,
       fetchedAt: now().toISOString(),
-      config,
+      config: sourceConfig,
     };
   }
 
-  async function computePlan(providerId: string): Promise<ComputedPlan> {
-    const { provider, fetched, fetchedAt, config } = await fetchModelsForProvider(providerId);
-    const filter = savedFilter(providerId, config);
+  async function computePlan(
+    providerId: string,
+    sourceConfig: unknown,
+  ): Promise<ComputedPlan> {
+    const { provider, fetched, fetchedAt } = await fetchModelsForProvider(
+      providerId,
+      sourceConfig,
+    );
+    const filter = savedFilter(providerId, sourceConfig);
     const existing = provider.models ?? [];
     const selected = selectFetchedModels(fetched, filter);
     const merge = mergeModels({ existing, selected, filter });
@@ -324,7 +365,7 @@ export function createModelFetchOperations({
       existing,
       merged: merge.models,
       providerId,
-      config,
+      config: sourceConfig,
     });
     const existingIds = existing.map((model) => model.id);
     const finalIds = new Set(protection.models.map((model) => model.id));
@@ -333,7 +374,7 @@ export function createModelFetchOperations({
     const addedIds = merge.models
       .filter((model) => !existingSet.has(model.id))
       .map((model) => model.id);
-    const defaultModelRef = resolveDefaultModelRef(config);
+    const defaultModelRef = resolveDefaultModelRef(sourceConfig);
     const fingerprint = planFingerprint({
       providerId,
       filter,
@@ -373,7 +414,7 @@ export function createModelFetchOperations({
   }
 
   async function listProviders(): Promise<ListProvidersOutput> {
-    const config = currentConfig();
+    const config = await operationConfigSource();
     const providers = (config as MutableConfig | undefined)?.models?.providers ?? {};
     const result: ProviderSummary[] = [];
     const agents: AgentSummary[] = listConfiguredAgentEntries(config)
@@ -432,7 +473,10 @@ export function createModelFetchOperations({
       );
     }
     if (!snapshot) {
-      const { fetched, fetchedAt } = await fetchModelsForProvider(input.provider);
+      const { fetched, fetchedAt } = await fetchModelsForProvider(
+        input.provider,
+        await operationConfigSource(),
+      );
       const snapshotId = randomUUID();
       snapshot = {
         providerId: input.provider,
@@ -471,7 +515,7 @@ export function createModelFetchOperations({
     filter,
     targetAgents,
   }: SaveStrategyInput): Promise<SaveStrategyOutput> {
-    const config = currentConfig();
+    const config = await operationConfigSource();
     getProvider(config, provider);
     const nextFilter = normalizeFilter(filter);
     selectFetchedModels([], nextFilter);
@@ -502,7 +546,7 @@ export function createModelFetchOperations({
     provider: string,
     scope: SessionSelectionScope = {},
   ): Promise<PreviewApplyResult> {
-    const computed = await computePlan(provider);
+    const computed = await computePlan(provider, await operationConfigSource());
     const affectedSessions = await sessionCleanup.affectedSessions(
       provider,
       computed.removedIds,
@@ -539,7 +583,8 @@ export function createModelFetchOperations({
     }: ApplyStrategyInput,
     scope: SessionSelectionScope = {},
   ): Promise<ApplyStrategyResult> {
-    const computed = await computePlan(provider);
+    const sourceConfig = await operationConfigSource();
+    const computed = await computePlan(provider, sourceConfig);
     if (computed.fingerprint !== fingerprint) {
       throw new ModelFetchOperationError(
         MODEL_FETCH_ERROR_CODES.staleConfirmation,
@@ -561,7 +606,7 @@ export function createModelFetchOperations({
     });
 
     const nextTargetAgents = normalizeTargetAgentIds(
-      targetAgents ?? savedTargetAgents(provider),
+      targetAgents ?? savedTargetAgents(provider, sourceConfig),
     );
     let syncedAgents: string[] = [];
     let rewrittenReferences: string[] = [];
@@ -579,12 +624,20 @@ export function createModelFetchOperations({
 
         const config = draft as MutableConfig;
         const target = getProvider(config, provider);
-        if (!sameProviderModels(
-          target,
-          target.models ?? [],
-          computed.provider,
-          computed.existingModels,
-        )) {
+        const modelsMatch =
+          sameProviderModels(
+            target,
+            target.models ?? [],
+            computed.provider,
+            computed.existingModels,
+          ) &&
+          sameProviderModels(
+            computed.provider,
+            computed.existingModels,
+            target,
+            target.models ?? [],
+          );
+        if (!sameProviderEndpoint(target, computed.provider) || !modelsMatch) {
           throw new ModelFetchOperationError(
             MODEL_FETCH_ERROR_CODES.providerChanged,
             MODEL_FETCH_OPERATION_ERROR_MESSAGES[MODEL_FETCH_ERROR_CODES.providerChanged],

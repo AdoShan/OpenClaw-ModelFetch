@@ -258,7 +258,25 @@ function modelBadges(harness: ReturnType<typeof createHarness>, modelId: string)
   return [...(row?.querySelectorAll<HTMLElement>(".mf-badge") ?? [])].map((badge) => badge.textContent);
 }
 
+async function flushMicrotasks() {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+function saveOutputFor(payload: unknown) {
+  const request = payload as { provider: string; filter: unknown; targetAgents?: string[] };
+  return {
+    provider: request.provider,
+    savedAt: "2026-10-21T06:00:00.000Z",
+    configPath: "/tmp/openclaw.json",
+    filter: request.filter,
+    targetAgents: request.targetAgents ?? [],
+  };
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -308,6 +326,12 @@ describe("Model Fetch settings view", () => {
     expect(harness.container.querySelector(".mf-summary")?.getAttribute("aria-label")).toBe(
       "Model summary",
     );
+    expect(
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="saveButton"]')?.textContent,
+    ).toBe("Save strategy");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')?.textContent,
+    ).toBe("Save strategy");
   });
 
   it("localizes dynamic regex errors in the WebUI language", async () => {
@@ -467,6 +491,228 @@ describe("Model Fetch settings view", () => {
       },
       targetAgents: ["main"],
     });
+  });
+
+  it("mirrors the save strategy button in the footer and reuses its action and disabled state", async () => {
+    const harness = createHarness("en-US");
+    let savedPayload: unknown;
+    let finishSave: (() => void) | undefined;
+    harness.handlers.set("strategy.save", async (payload) => {
+      savedPayload = payload;
+      await new Promise<void>((resolve) => {
+        finishSave = resolve;
+      });
+      return saveOutputFor(payload);
+    });
+    await mountReady(harness);
+
+    const topSave = harness.container.querySelector<HTMLButtonElement>('[data-ref="saveButton"]')!;
+    const footerSave = harness.container.querySelector<HTMLButtonElement>(
+      '[data-ref="footerSaveButton"]',
+    )!;
+    const apply = harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!;
+    expect(topSave.textContent).toBe("Save strategy");
+    expect(footerSave.textContent).toBe("Save strategy");
+    expect(footerSave.nextElementSibling).toBe(apply);
+    expect(topSave.disabled).toBe(true);
+    expect(footerSave.disabled).toBe(true);
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^anthropic/";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    expect(topSave.disabled).toBe(false);
+    expect(footerSave.disabled).toBe(false);
+    expect(apply.disabled).toBe(true);
+
+    footerSave.dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    expect(topSave.disabled).toBe(true);
+    expect(footerSave.disabled).toBe(true);
+    await vi.waitFor(() => expect(savedPayload).toBeTruthy());
+    expect(savedPayload).toMatchObject({
+      provider: "openrouter",
+      filter: { includeRegex: "^anthropic/", replace: true },
+      targetAgents: ["main"],
+    });
+    expect(harness.requests.filter((request) => request.actionId === "strategy.save"))
+      .toHaveLength(1);
+
+    finishSave?.();
+    await vi.waitFor(() => {
+      expect(harness.document.body.querySelector(".mf-toast-message")?.textContent)
+        .toBe("Filter strategy for OpenRouter saved");
+    });
+    expect(topSave.disabled).toBe(true);
+    expect(footerSave.disabled).toBe(true);
+    expect(apply.disabled).toBe(false);
+  });
+
+  it("shows save success as an accessible toast that auto-dismisses", async () => {
+    const harness = createHarness();
+    harness.handlers.set("strategy.save", async (payload) => saveOutputFor(payload));
+    await mountReady(harness);
+    vi.useFakeTimers();
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^anthropic/";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await flushMicrotasks();
+
+    const region = harness.document.body.querySelector<HTMLElement>(".mf-toast-region")!;
+    const toast = region.querySelector<HTMLElement>(".mf-toast")!;
+    const message = toast.querySelector<HTMLElement>(".mf-toast-message")!;
+    const close = toast.querySelector<HTMLButtonElement>(".mf-toast-close")!;
+    expect(region.getAttribute("role")).toBeNull();
+    expect(region.getAttribute("aria-atomic")).toBeNull();
+    expect(toast.getAttribute("role")).toBe("status");
+    expect(toast.getAttribute("aria-live")).toBe("polite");
+    expect(toast.getAttribute("aria-atomic")).toBe("true");
+    expect(message.textContent).toBe("OpenRouter 的筛选策略已保存");
+    expect(close.getAttribute("aria-label")).toBe("关闭通知");
+    expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent)
+      .toBe("策略已保存；应用时会重新获取远端模型并校验删除项");
+
+    vi.advanceTimersByTime(3_999);
+    expect(region.querySelectorAll(".mf-toast")).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(region.querySelectorAll(".mf-toast")).toHaveLength(0);
+  });
+
+  it("appends consecutive toasts with independent expiry and dismissal", async () => {
+    const harness = createHarness();
+    harness.handlers.set("strategy.save", async (payload) => saveOutputFor(payload));
+    await mountReady(harness);
+    vi.useFakeTimers();
+
+    const saveFromFooter = async () => {
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!
+        .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+      await flushMicrotasks();
+    };
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^anthropic/";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    await saveFromFooter();
+    const region = harness.document.body.querySelector<HTMLElement>(".mf-toast-region")!;
+    const toastMessages = () =>
+      [...region.querySelectorAll<HTMLElement>(".mf-toast-message")].map((item) => item.textContent);
+    expect(toastMessages()).toEqual(["OpenRouter 的筛选策略已保存"]);
+
+    vi.advanceTimersByTime(3_000);
+    chooseProvider(harness, "ollama");
+    await flushMicrotasks();
+    const ollamaInclude = harness.container.querySelector<HTMLInputElement>(
+      '[data-ref="includeRegex"]',
+    )!;
+    ollamaInclude.value = "qwen";
+    ollamaInclude.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    await saveFromFooter();
+
+    expect(harness.document.body.querySelectorAll(".mf-toast-region")).toHaveLength(1);
+    expect(toastMessages()).toEqual([
+      "OpenRouter 的筛选策略已保存",
+      "Ollama 的筛选策略已保存",
+    ]);
+    expect(vi.getTimerCount()).toBe(2);
+
+    vi.advanceTimersByTime(1_000);
+    expect(toastMessages()).toEqual(["Ollama 的筛选策略已保存"]);
+    vi.advanceTimersByTime(3_000);
+    expect(toastMessages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    ollamaInclude.value = "qwen3";
+    ollamaInclude.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    await saveFromFooter();
+    ollamaInclude.value = "qwen3:latest";
+    ollamaInclude.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    await saveFromFooter();
+    expect(toastMessages()).toEqual([
+      "Ollama 的筛选策略已保存",
+      "Ollama 的筛选策略已保存",
+    ]);
+    expect(vi.getTimerCount()).toBe(2);
+
+    region.querySelectorAll<HTMLButtonElement>(".mf-toast-close")[0]
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    expect(toastMessages()).toEqual(["Ollama 的筛选策略已保存"]);
+    expect(vi.getTimerCount()).toBe(1);
+
+    region.querySelector<HTMLButtonElement>(".mf-toast-close")!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    expect(toastMessages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears all toast timers and removes its portal when unmounted", async () => {
+    const harness = createHarness();
+    harness.handlers.set("strategy.save", async (payload) => saveOutputFor(payload));
+    const view = await mountReady(harness);
+    vi.useFakeTimers();
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^anthropic/";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await flushMicrotasks();
+    include.value = "^anthropic/claude";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await flushMicrotasks();
+    expect(harness.document.body.querySelectorAll(".mf-toast")).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(2);
+
+    view.dispose();
+    expect(harness.document.body.querySelector(".mf-toast-region")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(4_000);
+    expect(harness.document.body.querySelector(".mf-toast-region")).toBeNull();
+  });
+
+  it("keeps errors and apply results inline instead of using toasts", async () => {
+    const harness = createHarness();
+    const reload = vi.fn();
+    Object.defineProperty(harness.window, "location", {
+      configurable: true,
+      value: { reload },
+    });
+    harness.handlers.set("strategy.save", async (payload) => saveOutputFor(payload));
+    await mountReady(harness);
+
+    const include = harness.container.querySelector<HTMLInputElement>('[data-ref="includeRegex"]')!;
+    include.value = "^anthropic/";
+    include.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!
+      .dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(harness.document.body.querySelectorAll(".mf-toast")).toHaveLength(1);
+    });
+
+    const applyButton = harness.container.querySelector<HTMLButtonElement>(
+      '[data-ref="applyButton"]',
+    )!;
+    harness.handlers.set("strategy.apply", async () => {
+      throw new Error("apply failed");
+    });
+    applyButton.dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(harness.container.querySelector('[data-ref="errorText"]')?.textContent)
+        .toBe("apply failed");
+    });
+    expect(harness.container.querySelector('[data-ref="error"]')?.getAttribute("role")).toBe("alert");
+    expect(harness.document.body.querySelectorAll(".mf-toast")).toHaveLength(0);
+
+    harness.handlers.set("strategy.apply", async () => applyOutput());
+    applyButton.dispatchEvent(new harness.window.Event("click", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(harness.container.querySelector('[data-ref="saveState"]')?.textContent)
+        .toContain("已将 3 个模型写入 OpenRouter");
+    });
+    expect(harness.document.body.querySelectorAll(".mf-toast")).toHaveLength(0);
   });
 
   it("updates the change panel as the filter changes", async () => {
@@ -704,8 +950,12 @@ describe("Model Fetch settings view", () => {
       harness.container.querySelector<HTMLButtonElement>('[data-ref="saveButton"]')?.disabled,
     ).toBe(true);
     expect(
+      harness.container.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')?.disabled,
+    ).toBe(true);
+    expect(
       harness.container.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')?.disabled,
     ).toBe(true);
+    expect(harness.document.body.querySelectorAll(".mf-toast")).toHaveLength(0);
 
     harness.container
       .querySelector<HTMLButtonElement>('[data-ref="saveButton"]')!

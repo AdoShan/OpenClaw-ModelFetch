@@ -13,6 +13,26 @@ import {
 import { MODEL_FETCH_ERROR_CODES } from "./operation-errors.js";
 import type { ModelDefinitionLike, ProviderLike } from "./model-catalog.js";
 
+const sourceConfigSnapshot = vi.hoisted(() => ({
+  read: undefined as (() => unknown) | undefined,
+}));
+
+vi.mock("openclaw/plugin-sdk/config-mutation", () => ({
+  readConfigFileSnapshotForWrite: async () => {
+    if (!sourceConfigSnapshot.read) {
+      throw new Error("Source config reader was not initialized for this test.");
+    }
+    return {
+      snapshot: {
+        exists: true,
+        valid: true,
+        sourceConfig: sourceConfigSnapshot.read(),
+      },
+      writeOptions: {},
+    };
+  },
+}));
+
 function model(id: string, name = id): ModelDefinitionLike {
   return {
     id,
@@ -33,28 +53,34 @@ function countJsonNodes(value: unknown): number {
   return 1;
 }
 
-function createApi(initialConfig: Record<string, unknown>) {
-  let config = initialConfig;
+function createApi(
+  initialConfig: Record<string, unknown>,
+  options: { deferRuntimeReload?: boolean } = {},
+) {
+  let sourceConfig = initialConfig;
+  let runtimeConfig = initialConfig;
   const mutateConfigFile = vi.fn(
     async ({
       mutate,
     }: {
       mutate: (draft: unknown) => void;
     }) => {
-      const draft = structuredClone(config);
+      const draft = structuredClone(sourceConfig);
       mutate(draft);
-      config = draft;
+      sourceConfig = draft;
+      if (!options.deferRuntimeReload) runtimeConfig = draft;
       return { path: "/tmp/openclaw.json" };
     },
   );
+  sourceConfigSnapshot.read = () => sourceConfig;
   const registerSessionAction = vi.fn();
   const api = {
     id: "model-fetch",
-    config,
+    config: runtimeConfig,
     pluginConfig: {},
     runtime: {
       config: {
-        current: () => config,
+        current: () => runtimeConfig,
         mutateConfigFile,
       },
       modelAuth: {
@@ -72,7 +98,7 @@ function createApi(initialConfig: Record<string, unknown>) {
     api,
     mutateConfigFile,
     registerSessionAction,
-    getConfig: () => config as {
+    getConfig: () => sourceConfig as {
       agents?: {
         defaults?: {
           models?: Record<string, Record<string, unknown>>;
@@ -666,6 +692,402 @@ describe("Control UI operations", () => {
       expectedRemovals: preview.plan.removedIds,
     }).catch((cause: unknown) => cause);
     expect(error).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.strategyChanged });
+  });
+
+  it("uses a saved strategy while the plugin reload is still deferred", async () => {
+    const kept = model("openai/gpt-4o");
+    const stale = model("stale/model");
+    const anthropic = model("anthropic/claude");
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [kept, stale],
+          },
+        },
+        {
+          openrouter: {
+            filter: { includeRegex: "^openai/" },
+            targetAgents: ["main"],
+          },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => [kept, anthropic]),
+    });
+
+    await operations.saveStrategy({
+      provider: "openrouter",
+      filter: { includeRegex: "^anthropic/", replace: true },
+      targetAgents: ["worker"],
+    });
+
+    expect(
+      (api.runtime.config.current() as {
+        plugins?: {
+          entries?: Record<
+            string,
+            { config?: { providers?: Record<string, { filter?: unknown }> } }
+          >;
+        };
+      }).plugins?.entries?.["model-fetch"]?.config?.providers?.openrouter?.filter,
+    ).toEqual({ includeRegex: "^openai/" });
+
+    const preview = await operations.previewApply("openrouter");
+    const applied = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+      targetAgents: ["worker"],
+    });
+    expect(preview.plan.addedIds).toEqual(["anthropic/claude"]);
+    expect(preview.plan.removedIds).toEqual(["openai/gpt-4o", "stale/model"]);
+    expect(applied).toMatchObject({ persisted: true, added: 1, removed: 2 });
+    const listed = await operations.listProviders();
+    expect(listed.providers.find((provider) => provider.id === "openrouter")).toMatchObject({
+      filter: { includeRegex: "^anthropic/", manualIds: [], replace: true },
+      targetAgents: ["worker"],
+    });
+    expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
+      "anthropic/claude",
+    ]);
+    expect(
+      (getConfig().plugins?.entries?.["model-fetch"]?.config as {
+        providers?: Record<string, { filter?: unknown; targetAgents?: string[] }>;
+      }).providers?.openrouter,
+    ).toEqual({
+      filter: { manualIds: [], replace: true, includeRegex: "^anthropic/" },
+      targetAgents: ["worker"],
+    });
+  });
+
+  it("rejects a persisted strategy change that lands after preview", async () => {
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [model("openai/gpt-4o"), model("stale/model")],
+          },
+        },
+        {
+          openrouter: { filter: { includeRegex: "^openai/" } },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => [model("openai/gpt-4o"), model("anthropic/claude")]),
+    });
+
+    const preview = await operations.previewApply("openrouter");
+    await operations.saveStrategy({
+      provider: "openrouter",
+      filter: { includeRegex: "^anthropic/", replace: true },
+      targetAgents: ["main"],
+    });
+
+    const error = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+      targetAgents: ["main"],
+    }).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.staleConfirmation });
+    expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
+      "openai/gpt-4o",
+      "stale/model",
+    ]);
+  });
+
+  it("lists applied models and previews zero changes while runtime reload is deferred", async () => {
+    const demoA = model("demo-a");
+    const demoB = model("demo-b");
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [demoA],
+          },
+        },
+        {
+          openrouter: {
+            filter: { includeRegex: "^demo-" },
+            targetAgents: ["main"],
+          },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => [demoA, demoB]),
+    });
+
+    const preview = await operations.previewApply("openrouter");
+    expect(preview.plan.addedIds).toEqual(["demo-b"]);
+    expect(preview.plan.removedIds).toEqual([]);
+
+    const applied = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+    });
+    expect(applied).toMatchObject({ persisted: true, added: 1, removed: 0, unchanged: 1 });
+    expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
+      "demo-a",
+      "demo-b",
+    ]);
+    const runtimeProvider = (api.runtime.config.current() as {
+      models?: { providers?: Record<string, ProviderLike> };
+    }).models?.providers?.openrouter;
+    expect(runtimeProvider?.models?.map((row) => row.id)).toEqual(["demo-a"]);
+
+    const listed = await operations.listProviders();
+    expect(listed.providers.find((provider) => provider.id === "openrouter")).toMatchObject({
+      configuredModels: [{ id: "demo-a" }, { id: "demo-b" }],
+      filter: { includeRegex: "^demo-", manualIds: [], replace: true },
+      targetAgents: ["main"],
+    });
+
+    const secondPreview = await operations.previewApply("openrouter");
+    expect(secondPreview.plan.addedIds).toEqual([]);
+    expect(secondPreview.plan.removedIds).toEqual([]);
+    expect(secondPreview.plan.selectedIds).toEqual(["demo-a", "demo-b"]);
+    expect(secondPreview.plan.unchangedCount).toBe(2);
+  });
+
+  it("keeps an explicit empty model list while runtime reload is deferred", async () => {
+    const demoA = model("demo-a");
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [demoA],
+          },
+        },
+        {
+          openrouter: {
+            filter: { includeRegex: "^demo-" },
+            targetAgents: ["main"],
+          },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    let remote: ModelDefinitionLike[] = [];
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => remote),
+    });
+
+    const preview = await operations.previewApply("openrouter");
+    expect(preview.plan.removedIds).toEqual(["demo-a"]);
+    await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+    });
+    expect(getConfig().models?.providers?.openrouter.models).toEqual([]);
+    const runtimeProvider = (api.runtime.config.current() as {
+      models?: { providers?: Record<string, ProviderLike> };
+    }).models?.providers?.openrouter;
+    expect(runtimeProvider?.models?.map((row) => row.id)).toEqual(["demo-a"]);
+
+    const listed = await operations.listProviders();
+    expect(
+      listed.providers.find((provider) => provider.id === "openrouter")?.configuredModels,
+    ).toEqual([]);
+
+    remote = [demoA];
+    const previewAfterEmpty = await operations.previewApply("openrouter");
+    expect(previewAfterEmpty.plan.addedIds).toEqual(["demo-a"]);
+    expect(previewAfterEmpty.plan.removedIds).toEqual([]);
+  });
+
+  it("rejects cross-endpoint writes while runtime reload is deferred", async () => {
+    const demoA = model("demo-a");
+    const demoB = model("demo-b");
+    const runtimeDemoA = {
+      ...demoA,
+      baseUrl: "https://old.example/v1",
+      api: "openai-responses",
+    };
+    const { api, mutateConfigFile, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://old.example/v1",
+            api: "openai-responses",
+            models: [runtimeDemoA],
+          },
+        },
+        {
+          openrouter: {
+            filter: { includeRegex: "^demo-" },
+            targetAgents: ["main"],
+          },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    await mutateConfigFile({
+      mutate: (draft) => {
+        const provider = (draft as {
+          models: {
+            providers: Record<string, { baseUrl: string; models: Record<string, unknown>[] }>;
+          };
+        }).models.providers.openrouter;
+        provider.baseUrl = "https://new.example/v1";
+        delete provider.models[0]?.baseUrl;
+        delete provider.models[0]?.api;
+      },
+    });
+    const fetchModels = vi.fn(async () => [demoA, demoB]);
+    const operations = createModelFetchOperations({ api, fetchModels });
+    const sourceModelsBefore = structuredClone(
+      getConfig().models?.providers?.openrouter.models,
+    );
+
+    const previewError = await operations
+      .previewApply("openrouter")
+      .catch((cause: unknown) => cause);
+    expect(previewError).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.providerChanged });
+    expect(fetchModels).not.toHaveBeenCalled();
+    expect(getConfig().models?.providers?.openrouter.models).toEqual(sourceModelsBefore);
+  });
+
+  it("rejects real concurrent provider changes while runtime reload is deferred", async () => {
+    const demoA = model("demo-a");
+    const demoB = model("demo-b");
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [demoA],
+          },
+        },
+        {
+          openrouter: { filter: { includeRegex: "^demo-" } },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => [demoA, demoB]),
+    });
+    const preview = await operations.previewApply("openrouter");
+    expect(preview.plan.addedIds).toEqual(["demo-b"]);
+
+    const runtimeConfig = api.runtime.config as unknown as {
+      mutateConfigFile: (params: {
+        mutate: (draft: unknown) => void;
+      }) => Promise<{ path: string }>;
+    };
+    const originalMutate = runtimeConfig.mutateConfigFile;
+
+    runtimeConfig.mutateConfigFile = async (params) => {
+      const draft = structuredClone(getConfig()) as {
+        models: { providers: Record<string, { models?: ModelDefinitionLike[] }> };
+      };
+      draft.models.providers.openrouter.models = [demoA, demoB, model("demo-c")];
+      params.mutate(draft);
+      return { path: "/tmp/openclaw.json" };
+    };
+    const modelDrift = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+    }).catch((cause: unknown) => cause);
+    expect(modelDrift).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.providerChanged });
+    expect(getConfig().models?.providers?.openrouter.models?.map((row) => row.id)).toEqual([
+      "demo-a",
+    ]);
+
+    runtimeConfig.mutateConfigFile = async (params) => {
+      const draft = structuredClone(getConfig()) as {
+        models: { providers: Record<string, { baseUrl: string }> };
+      };
+      draft.models.providers.openrouter.baseUrl = "https://concurrent.example/v1";
+      params.mutate(draft);
+      return { path: "/tmp/openclaw.json" };
+    };
+    const endpointDrift = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+    }).catch((cause: unknown) => cause);
+    expect(endpointDrift).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.providerChanged });
+    expect(getConfig().models?.providers?.openrouter.baseUrl).toBe(
+      "https://openrouter.ai/api/v1",
+    );
+
+    runtimeConfig.mutateConfigFile = originalMutate;
+  });
+
+  it("rejects concurrent deletion of a non-default model field in the final draft", async () => {
+    const demoA = { ...model("demo-a"), maxTokens: 32_000 };
+    const demoB = model("demo-b");
+    const { api, getConfig } = createApi(
+      baseConfig(
+        {
+          openrouter: {
+            baseUrl: "https://openrouter.ai/api/v1",
+            api: "openai-responses",
+            models: [demoA],
+          },
+        },
+        {
+          openrouter: { filter: { includeRegex: "^demo-" } },
+        },
+      ),
+      { deferRuntimeReload: true },
+    );
+    const operations = createModelFetchOperations({
+      api,
+      fetchModels: vi.fn(async () => [demoA, demoB]),
+    });
+    const preview = await operations.previewApply("openrouter");
+    expect(preview.plan.addedIds).toEqual(["demo-b"]);
+
+    const runtimeConfig = api.runtime.config as unknown as {
+      mutateConfigFile: (params: {
+        mutate: (draft: unknown) => void;
+      }) => Promise<{ path: string }>;
+    };
+    const originalMutate = runtimeConfig.mutateConfigFile;
+
+    runtimeConfig.mutateConfigFile = async (params) => {
+      const draft = structuredClone(getConfig()) as {
+        models: { providers: Record<string, { models?: Record<string, unknown>[] }> };
+      };
+      delete draft.models.providers.openrouter.models?.[0]?.maxTokens;
+      params.mutate(draft);
+      return { path: "/tmp/openclaw.json" };
+    };
+    const fieldDrift = await operations.applyStrategy({
+      provider: "openrouter",
+      fingerprint: preview.plan.fingerprint,
+      expectedRemovals: preview.plan.removedIds,
+    }).catch((cause: unknown) => cause);
+    expect(fieldDrift).toMatchObject({ code: MODEL_FETCH_ERROR_CODES.providerChanged });
+    expect(getConfig().models?.providers?.openrouter.models?.[0]?.maxTokens).toBe(32_000);
+
+    runtimeConfig.mutateConfigFile = originalMutate;
   });
 
   it("does not rewrite the saved plugin strategy while applying models", async () => {

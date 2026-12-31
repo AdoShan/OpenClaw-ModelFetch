@@ -1,4 +1,5 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/core";
+import { readConfigFileSnapshotForWrite } from "openclaw/plugin-sdk/config-mutation";
 import type {
   CaseVariant,
   ProtectedModel,
@@ -36,6 +37,14 @@ export type ProviderModelReplacementResult = {
 };
 
 const CONFIG_MUTATION_MAX_ATTEMPTS = 5;
+
+export async function readSourceConfigSnapshot(): Promise<unknown> {
+  const { snapshot } = await readConfigFileSnapshotForWrite({
+    skipPluginValidation: true,
+    observe: false,
+  });
+  return snapshot.exists && snapshot.valid ? snapshot.sourceConfig : undefined;
+}
 
 function isRetryableConfigConflict(error: unknown): boolean {
   if (!(error instanceof Error)) return false;

@@ -102,6 +102,7 @@ export type InterfaceMessages = {
   protectedReviewDescription: (provider: string) => string;
   protectedReviewPrompt: string;
   savedNotice: (provider: string) => string;
+  dismissNotice: string;
   referenceNote: (count: number) => string;
   referenceRewriteLabel: string;
   referenceRewriteDefault: string;
@@ -227,6 +228,7 @@ const ENGLISH_MESSAGES: InterfaceMessages = {
     `These models in ${provider} are retained only because other configuration references them. Choose a rewrite target or keep each model before applying.`,
   protectedReviewPrompt: "Review the handling for each protected model:",
   savedNotice: (provider) => `Filter strategy for ${provider} saved`,
+  dismissNotice: "Dismiss notification",
   referenceNote: (count) =>
     `These ${count} models remain in the list because other configuration references them:`,
   referenceRewriteLabel: "Replace references with",
@@ -361,6 +363,7 @@ const CHINESE_MESSAGES: InterfaceMessages = {
     `${provider} 中的这些模型仅因其他配置引用而保留。应用前请为每个模型选择引用改写目标或保留该模型。`,
   protectedReviewPrompt: "请确认每个受保护模型的处理方式：",
   savedNotice: (provider) => `${provider} 的筛选策略已保存`,
+  dismissNotice: "关闭通知",
   referenceNote: (count) => `以下 ${count} 个模型仍被配置引用，将保留在列表中：`,
   referenceRewriteLabel: "改写引用为",
   referenceRewriteDefault: "默认模型",

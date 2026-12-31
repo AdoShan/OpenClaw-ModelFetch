@@ -4,7 +4,7 @@ English | [中文](./README-CN.md)
 
 [![CI](https://github.com/AdoShan/OpenClaw-ModelFetch/actions/workflows/ci.yml/badge.svg)](https://github.com/AdoShan/OpenClaw-ModelFetch/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/openclaw-plugin-model-fetch.svg)](https://www.npmjs.com/package/openclaw-plugin-model-fetch)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 
 Fetch a provider's remote model list in the OpenClaw Control UI, filter it per provider, and write the selected models into OpenClaw configuration for the WebUI to use.
 
@@ -122,4 +122,4 @@ npm run plugin:validate
 
 ## License
 
-MIT
+This source tree is licensed under the [MIT + No Capture License (MITNC-1.1)](LICENSE). Versions already released under MIT, including npm `0.2.14`, retain their original license.

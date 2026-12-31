@@ -1,8 +1,8 @@
 {
   "name": "openclaw-plugin-model-fetch",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "description": "OpenClaw plugin tool that refreshes configured provider model lists into OpenClaw config with independent per-provider filters.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AdoShan/OpenClaw-ModelFetch.git"

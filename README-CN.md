@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/AdoShan/OpenClaw-ModelFetch/actions/workflows/ci.yml/badge.svg)](https://github.com/AdoShan/OpenClaw-ModelFetch/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/openclaw-plugin-model-fetch.svg)](https://www.npmjs.com/package/openclaw-plugin-model-fetch)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 
 在 OpenClaw Control UI 中获取指定 Provider 的远端模型，按 Provider 筛选，并将选中的模型写入 OpenClaw 配置，供 WebUI 选用。
 
@@ -120,6 +120,6 @@ npm run plugin:validate
 
 `plugin:validate` 会构建并校验插件。需要直接使用源码目录时，可运行 `openclaw plugins install /absolute/path/to/OpenClaw-ModelFetch --link`。源码修改后需要重新构建并重新加载插件。
 
-## License
+## 许可证
 
-MIT
+当前源码采用 [MIT + No Capture License（MITNC-1.1）](LICENSE)。此前按 MIT 发布的版本（包括 npm `0.2.14`）继续适用原许可证。

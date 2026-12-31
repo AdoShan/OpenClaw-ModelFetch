@@ -187,11 +187,20 @@ const PAGE_MARKUP = `
     <footer class="mf-action-bar">
       <div class="mf-save-state" data-ref="saveState"></div>
       <div class="mf-actions">
+        <button class="mf-button" data-ref="footerSaveButton" type="button" disabled data-i18n="saveStrategy">保存策略</button>
         <button class="mf-button is-primary" data-ref="applyButton" type="button" disabled data-i18n="applyStrategy">应用策略到配置</button>
       </div>
     </footer>
 
   </div>
+`;
+
+const TOAST_DURATION_MS = 4_000;
+
+const TOAST_MARKUP = `
+  <span class="mf-toast-icon" aria-hidden="true">✓</span>
+  <span class="mf-toast-message"></span>
+  <button class="mf-toast-close" type="button">×</button>
 `;
 
 function cloneFilter(filter: ModelFilterConfig): ModelFilterConfig {
@@ -357,6 +366,7 @@ export function mountModelFetchSettings(
   let loading = true;
   let error = "";
   let notice = "";
+  const activeToasts = new Set<{ element: HTMLElement; timer: ReturnType<typeof setTimeout> }>();
   const protections = new Map<string, ProtectedModel[]>();
 
   container.replaceChildren();
@@ -364,6 +374,9 @@ export function mountModelFetchSettings(
   const page = container.querySelector<HTMLElement>(".mf-page");
   if (!page) throw new Error("Model Fetch page failed to mount.");
   const pageElement = page;
+
+  const toastRegion = document.createElement("div");
+  toastRegion.className = "mf-toast-region";
 
   const refs = {
     providerSelect: page.querySelector<HTMLSelectElement>('[data-ref="providerSelect"]')!,
@@ -397,6 +410,7 @@ export function mountModelFetchSettings(
     modelRows: page.querySelector<HTMLTableSectionElement>('[data-ref="modelRows"]')!,
     empty: page.querySelector<HTMLElement>('[data-ref="empty"]')!,
     saveState: page.querySelector<HTMLElement>('[data-ref="saveState"]')!,
+    footerSaveButton: page.querySelector<HTMLButtonElement>('[data-ref="footerSaveButton"]')!,
     applyButton: page.querySelector<HTMLButtonElement>('[data-ref="applyButton"]')!,
   };
 
@@ -418,11 +432,13 @@ export function mountModelFetchSettings(
     refs.retry.textContent = m.retry;
     refs.fetchButton.textContent = m.fetchModels;
     refs.saveButton.textContent = m.saveStrategy;
+    refs.footerSaveButton.textContent = m.saveStrategy;
     refs.applyButton.textContent = m.applyStrategy;
     refs.empty.textContent = m.noMatches;
   }
 
   applyStaticTexts();
+  (document.body || container).append(toastRegion);
 
   function selectedProvider(): ProviderSummary | undefined {
     return providers.find((provider) => provider.id === currentId);
@@ -435,11 +451,45 @@ export function mountModelFetchSettings(
   function setError(next: unknown) {
     error = translateBackendError(next, language);
     notice = "";
+    clearToasts();
   }
 
   function setNotice(next: string) {
     notice = next;
     error = "";
+    clearToasts();
+  }
+
+  function removeToast(active: { element: HTMLElement; timer: ReturnType<typeof setTimeout> }) {
+    if (!activeToasts.delete(active)) return;
+    clearTimeout(active.timer);
+    active.element.remove();
+  }
+
+  function clearToasts() {
+    for (const active of [...activeToasts]) {
+      removeToast(active);
+    }
+  }
+
+  function showToast(message: string) {
+    if (disposed) return;
+    const element = document.createElement("div");
+    element.className = "mf-toast";
+    element.setAttribute("role", "status");
+    element.setAttribute("aria-live", "polite");
+    element.setAttribute("aria-atomic", "true");
+    element.innerHTML = TOAST_MARKUP;
+    element.querySelector<HTMLElement>(".mf-toast-message")!.textContent = message;
+    const close = element.querySelector<HTMLButtonElement>(".mf-toast-close")!;
+    close.setAttribute("aria-label", m.dismissNotice);
+    const active = {
+      element,
+      timer: setTimeout(() => removeToast(active), TOAST_DURATION_MS),
+    };
+    close.addEventListener("click", () => removeToast(active));
+    activeToasts.add(active);
+    toastRegion.append(element);
   }
 
   function renderConnection() {
@@ -758,7 +808,7 @@ export function mountModelFetchSettings(
     refs.fetchButton.disabled =
       !connected || !hasProvider || loading || fetching || saving || planning || applying;
     refs.fetchButton.textContent = fetching ? m.fetchingModels : m.fetchModels;
-    refs.saveButton.disabled =
+    const saveDisabled =
       !connected ||
       !hasProvider ||
       !draft?.dirty ||
@@ -766,6 +816,8 @@ export function mountModelFetchSettings(
       saving ||
       planning ||
       applying;
+    refs.saveButton.disabled = saveDisabled;
+    refs.footerSaveButton.disabled = saveDisabled;
     refs.applyButton.disabled =
       !connected ||
       !hasProvider ||
@@ -980,7 +1032,7 @@ export function mountModelFetchSettings(
         targetAgents: normalizeTargetAgentIds(output.targetAgents),
         dirty: false,
       });
-      setNotice(m.savedNotice(provider.label));
+      showToast(m.savedNotice(provider.label));
     } catch (cause) {
       setError(cause);
     } finally {
@@ -1137,9 +1189,11 @@ export function mountModelFetchSettings(
   refs.fetchButton.addEventListener("click", () => {
     void fetchRemote();
   });
-  refs.saveButton.addEventListener("click", () => {
-    void save();
-  });
+  for (const button of [refs.saveButton, refs.footerSaveButton]) {
+    button.addEventListener("click", () => {
+      void save();
+    });
+  }
   refs.applyButton.addEventListener("click", () => {
     void applyLatestChanges();
   });
@@ -1147,12 +1201,13 @@ export function mountModelFetchSettings(
     if (!initialized) void initialize();
     else void fetchRemote();
   });
-
   const unsubscribe = context.host.subscribe(render);
   const abort = () => {
     if (disposed) return;
     disposed = true;
     generation += 1;
+    clearToasts();
+    toastRegion.remove();
     unsubscribe();
   };
   context.signal.addEventListener("abort", abort, { once: true });
